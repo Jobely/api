@@ -1,0 +1,59 @@
+import { CanActivate, ExecutionContext, Injectable, SetMetadata, UseGuards, applyDecorators } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { ApiBearerAuth } from '@nestjs/swagger';
+import { sql } from 'kysely';
+import { writeAudit } from '../audit/audit';
+import { apiError } from '../common/api-error';
+import { DbService } from '../database/db.service';
+import type { RequestContext } from '../database/request-context';
+import { JwtAuthGuard } from './jwt-auth.guard';
+
+/** Codes du catalogue iam.permission utilisés par l'API (à étendre module par module). */
+export type PermissionCode =
+  | 'employees.view'
+  | 'employees.create'
+  | 'employees.update'
+  | 'employees.archive';
+
+const PERMISSION_KEY = 'jobely:permission';
+
+/**
+ * Vérifie en base que l'appartenance POSSÈDE la permission et que la formule inclut le module.
+ * Ne vérifie pas la CIBLE : un simple employé possède « employees.view » pour lui-même seulement.
+ * Le service doit donc filtrer par iam.can(membership, permission, employee).
+ */
+@Injectable()
+export class PermissionGuard implements CanActivate {
+  constructor(private readonly reflector: Reflector, private readonly db: DbService) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const permission = this.reflector.get<PermissionCode>(PERMISSION_KEY, context.getHandler());
+    const req = context.switchToHttp().getRequest();
+    const ctx: RequestContext = req.auth;
+
+    // Le refus est journalisé dans une transaction validée, puis l'erreur est levée en dehors.
+    const denied = await this.db.withContext(ctx, async (trx) => {
+      const { rows } = await sql<{ allowed: boolean; module_ok: boolean }>`
+        select iam.can(${ctx.membershipId}, p.code) as allowed,
+               p.entitlement_key is null
+                 or billing.entitlement(${ctx.companyId}, p.entitlement_key) = 'true'::jsonb as module_ok
+        from iam.permission p where p.code = ${permission}`.execute(trx);
+      const reason = !rows[0]?.allowed ? 'permission_denied' : !rows[0].module_ok ? 'module_not_included' : null;
+      if (reason) {
+        await writeAudit(trx, ctx, {
+          action: 'access.denied', outcome: 'denied', ip: req.ip, userAgent: req.headers['user-agent'],
+          details: { permission, reason, method: req.method, route: req.route?.path ?? null },
+        });
+      }
+      return reason;
+    });
+
+    if (denied === 'permission_denied') throw apiError.permissionDenied();
+    if (denied === 'module_not_included') throw apiError.moduleNotIncluded();
+    return true;
+  }
+}
+
+/** Protège une route : jeton valide, abonnement actif, puis permission vérifiée côté serveur. */
+export const RequirePermission = (permission: PermissionCode) =>
+  applyDecorators(SetMetadata(PERMISSION_KEY, permission), UseGuards(JwtAuthGuard, PermissionGuard), ApiBearerAuth());

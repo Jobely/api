@@ -56,7 +56,22 @@ export interface EmployeeTable {
   job_title: string | null;
 }
 
+export interface AuditLogTable {
+  id: Generated<string>;
+  company_id: string;
+  actor_user_id: string | null;
+  actor_membership_id: string | null;
+  action: string;
+  outcome: 'success' | 'denied' | 'failure';
+  resource_type: string | null;
+  resource_id: string | null;
+  ip_address: string | null;
+  user_agent: string | null;
+  details: ColumnType<Record<string, unknown>, string, never>;
+}
+
 export interface DB {
+  'audit.audit_log': AuditLogTable;
   'platform.user_account': UserAccountTable;
   'platform.device_session': DeviceSessionTable;
   'platform.company': CompanyTable;

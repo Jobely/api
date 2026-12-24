@@ -1,6 +1,7 @@
-import { Inject, Injectable, OnModuleDestroy, UnauthorizedException } from '@nestjs/common';
+import { Inject, Injectable, OnModuleDestroy } from '@nestjs/common';
 import { Kysely, PostgresDialect, Transaction, sql } from 'kysely';
 import { Pool } from 'pg';
+import { apiError } from '../common/api-error';
 import { APP_ENV } from '../config/config.module';
 import type { AppEnv } from '../config/env';
 import type { DB } from './types';
@@ -46,20 +47,29 @@ export class DbService implements OnModuleDestroy {
     });
   }
 
-  /** Contexte complet d'une requête authentifiée. Vérifie que la session n'est pas révoquée. */
-  withContext<T>(ctx: RequestContext, fn: (trx: Trx) => Promise<T>): Promise<T> {
+  /**
+   * Contexte complet d'une requête authentifiée. Refuse une session révoquée, une appartenance ou une
+   * entreprise désactivée, et (par défaut) une entreprise sans essai ni abonnement en cours.
+   * allowInactiveSubscription : réservé au profil, à la déconnexion et à la gestion de l'abonnement.
+   */
+  withContext<T>(
+    ctx: RequestContext, fn: (trx: Trx) => Promise<T>, opts: { allowInactiveSubscription?: boolean } = {},
+  ): Promise<T> {
     return this.kysely.transaction().execute(async (trx) => {
       await sql`select set_config('app.current_user', ${ctx.userId}, true),
                        set_config('app.current_company', ${ctx.companyId}, true),
                        set_config('app.current_membership', ${ctx.membershipId}, true)`.execute(trx);
-      const session = await trx
-        .selectFrom('platform.device_session')
-        .select('id')
-        .where('id', '=', ctx.sessionId)
-        .where('revoked_at', 'is', null)
-        .where('expires_at', '>', sql<Date>`now()`)
-        .executeTakeFirst();
-      if (!session) throw new UnauthorizedException({ code: 'session_revoked', message: 'Session expirée ou révoquée.' });
+      const { rows } = await sql<{ access: boolean }>`
+        select billing.has_active_access(c.id) as access
+        from platform.device_session s
+        join platform.membership m on m.id = s.membership_id and m.company_id = s.company_id
+        join platform.company c on c.id = m.company_id
+        where s.id = ${ctx.sessionId} and s.user_id = ${ctx.userId}
+          and s.company_id = ${ctx.companyId} and s.membership_id = ${ctx.membershipId}
+          and s.revoked_at is null and s.expires_at > now()
+          and m.status = 'active' and c.status = 'active'`.execute(trx);
+      if (!rows[0]) throw apiError.sessionRevoked();
+      if (!rows[0].access && !opts.allowInactiveSubscription) throw apiError.subscriptionRestricted();
       return fn(trx);
     });
   }

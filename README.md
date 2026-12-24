@@ -26,7 +26,7 @@ export MIGRATION_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/jobl
        JOBLY_API_DB_PASSWORD=test-password-0123456789-abcdef
 pnpm migrate && pnpm test
 ```
-Les tests e2e (11) couvrent : inscription, login, verrouillage, rotation/réutilisation du refresh, logout, validation, isolation entre entreprises.
+Les tests e2e couvrent : permissions, blocage par abonnement, inscription, login, verrouillage, rotation/réutilisation du refresh, logout, validation, isolation entre entreprises.
 
 ## Déploiement Railway
 1. Pousser ce dépôt sur GitHub (`Jobely/api`).
@@ -51,6 +51,13 @@ Déploiement manuel de secours, depuis ce dossier : `railway up -s api -e produc
 PostgreSQL **18** partout : Railway, développement local et CI. Un ancien volume local créé en 17 n'est pas lisible en 18 : exporter ses données avant de le recréer.
 
 `MIGRATION_DATABASE_URL` (propriétaire) est retirée de l'environnement du processus API par le `CMD` du `Dockerfile` ; seul le pré-déploiement l'utilise. Ne pas définir de *Custom Start Command* sur Railway : elle contournerait ce retrait. La variable reste définie sur le service Railway ; l'isolation complète demanderait un service de migration séparé.
+
+## Permissions et abonnement
+- `@RequirePermission('employees.create')` protège une route : jeton, abonnement, permission (`iam.can`) et module de la formule. Tout refus de permission est journalisé dans `audit.audit_log` (`access.denied`).
+- Le garde vérifie la **possession**, pas la cible : un employé possède `employees.view` pour lui-même seulement. Les services filtrent donc chaque ligne avec `iam.can(membership, permission, employee)`.
+- **Fin d'essai ou abonnement inactif** : `DbService.withContext` bloque par défaut toute action de l'entreprise (402 `subscription_restricted`), consultation comprise. Exceptions : connexion, `/me` (champ `subscriptionActive`), déconnexion et, plus tard, gestion de l'abonnement. Aucune donnée n'est supprimée. États autorisés : essai non échu, `active`, `past_due`, `grace` non échue.
+- Une appartenance ou une entreprise désactivée perd l'accès immédiatement (401 `session_revoked`).
+- Codes ajoutés : `permission_denied` (403), `module_not_included` (403), `subscription_restricted` (402).
 
 ## Endpoints (tonight)
 | Méthode | Route | Rôle |

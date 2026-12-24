@@ -19,12 +19,15 @@ export class MeService {
       const perms = await sql<{ permission_code: string; scope_type: string; scope_id: string | null; scope_rule: string }>`
         select permission_code, scope_type, scope_id, scope_rule from iam.effective_permissions(${ctx.membershipId})`.execute(trx);
 
+      const access = await sql<{ active: boolean }>`select billing.has_active_access(${ctx.companyId}) as active`.execute(trx);
+
       return {
         user: { id: user.id, email: user.email, locale: user.locale },
         company: {
           id: company.id, legalName: company.legal_name, displayName: company.display_name,
           countryCode: company.country_code, currency: company.default_currency, timezone: company.default_timezone,
         },
+        subscriptionActive: access.rows[0].active, // false : l'app n'affiche que l'écran d'abonnement
         membershipId: ctx.membershipId,
         employee: employee
           ? { id: employee.id, firstName: employee.first_name, lastName: employee.last_name, jobTitle: employee.job_title }
@@ -32,6 +35,6 @@ export class MeService {
         permissions: [...new Set(perms.rows.map((p) => p.permission_code))].sort(),
         permissionGrants: perms.rows.map((p) => ({ code: p.permission_code, scopeType: p.scope_type, scopeId: p.scope_id, scopeRule: p.scope_rule })),
       };
-    });
+    }, { allowInactiveSubscription: true });
   }
 }

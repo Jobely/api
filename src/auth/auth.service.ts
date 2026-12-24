@@ -164,6 +164,7 @@ export class AuthService implements OnModuleInit {
       trx.updateTable('platform.device_session')
         .set({ revoked_at: new Date(), revoked_reason: 'logout' })
         .where('id', '=', ctx.sessionId).where('revoked_at', 'is', null).execute(),
+      { allowInactiveSubscription: true },
     );
   }
 

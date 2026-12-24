@@ -62,6 +62,12 @@ Railway ignore `railway.json` pour ce service : pré-déploiement et healthcheck
 Déploiement automatique : tout push sur `main` part en production (migrations comprises) après une CI verte.
 Déploiement manuel de secours : `railway up -s api -e production` (toujours préciser `-s api`).
 
+**Module employés** (branche `feature/employes`), plan validé en 4 lots : 1. garde de permissions + blocage par
+abonnement (fait) ; 2. liste et fiche ; 3. création et invitations ; 4. modification et archivage.
+Décisions : une invitation donne uniquement le rôle `employee` et compte dans la limite ; envoi par **Brevo** (e-mail
+transactionnel) avec partage manuel du lien possible ; fin d'essai sans abonnement actif = toutes les actions bloquées.
+Toute requête métier garde le blocage par défaut de `withContext` ; `allowInactiveSubscription` reste exceptionnel.
+
 ## À faire ensuite (ordre convenu)
 1. ~~Valider le déploiement Railway et relier `Jobely/api`~~ : fait.
 2. Module **employés** : invitations avec contrôle de la limite de la formule, liste et fiche, garde de permissions
