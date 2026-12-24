@@ -1,0 +1,32 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
+import { IsEmail, IsOptional, IsString, IsUUID, Matches, MaxLength, MinLength } from 'class-validator';
+
+const trimLower = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toLowerCase() : value);
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+
+/** Règles alignées sur l'application mobile : 12 caractères min., une majuscule, un chiffre. */
+export class RegisterCompanyDto {
+  @ApiProperty() @Transform(trim) @IsString() @MinLength(2) @MaxLength(200) legalName: string;
+  @ApiProperty() @Transform(trim) @IsString() @MinLength(2) @MaxLength(120) displayName: string;
+  @ApiProperty({ example: 'TG' }) @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
+  @Matches(/^[A-Z]{2}$/) countryCode: string;
+  @ApiProperty({ example: 'XOF' }) @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
+  @Matches(/^[A-Z]{3}$/) currency: string;
+  @ApiProperty({ example: 'Africa/Lome' }) @Transform(trim) @IsString() @MaxLength(64) timezone: string;
+  @ApiProperty() @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) ownerFirstName: string;
+  @ApiProperty() @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) ownerLastName: string;
+  @ApiProperty() @Transform(trimLower) @IsEmail() @MaxLength(254) email: string;
+  @ApiProperty() @IsString() @MinLength(12) @MaxLength(128) @Matches(/[A-Z]/) @Matches(/[0-9]/) password: string;
+}
+
+export class LoginDto {
+  @ApiProperty() @Transform(trimLower) @IsEmail() @MaxLength(254) email: string;
+  @ApiProperty() @IsString() @MinLength(1) @MaxLength(128) password: string;
+  @ApiPropertyOptional({ description: 'Requis si le compte appartient à plusieurs entreprises.' })
+  @IsOptional() @IsUUID() companyId?: string;
+}
+
+export class RefreshDto {
+  @ApiProperty() @IsString() @MinLength(20) @MaxLength(200) refreshToken: string;
+}

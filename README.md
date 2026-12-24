@@ -1,0 +1,77 @@
+# Jobly API
+
+Backend de Jobly : **NestJS 11 · PostgreSQL 18 · Kysely · node-pg-migrate**, hébergé sur **Railway** (Docker).
+Le schéma SQL (`migrations/`) est la source de vérité : multi-entreprises par **Row-Level Security**, audit, permissions, paie, abonnements.
+
+## Principe de sécurité central
+Chaque transaction pose le contexte (`app.current_user`, `app.current_company`, `app.current_membership`) à partir du **jeton signé**, jamais d'un paramètre client (`DbService.withContext`). PostgreSQL filtre alors toutes les lignes par entreprise.
+L'API se connecte avec le rôle **`jobly_api`** (sans BYPASSRLS). Ne jamais utiliser l'utilisateur propriétaire (superutilisateur sur Railway) : il ignore la RLS. Il sert uniquement aux migrations.
+
+## Démarrage local
+```bash
+cp .env.example .env            # puis remplacer les secrets
+docker compose up -d db
+pnpm install
+export $(grep -v '^#' .env | xargs)   # charge les variables dans le shell
+pnpm migrate                    # schéma + rôle jobly_api + mot de passe
+pnpm start:dev                  # http://localhost:3000/docs (Swagger)
+```
+Les migrations tournent en **transaction** (le seed des rôles utilise une table temporaire).
+
+## Tests
+```bash
+docker compose up -d db
+createdb / psql : CREATE DATABASE jobly_e2e;
+export MIGRATION_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/jobly_e2e \
+       JOBLY_API_DB_PASSWORD=test-password-0123456789-abcdef
+pnpm migrate && pnpm test
+```
+Les tests e2e (11) couvrent : inscription, login, verrouillage, rotation/réutilisation du refresh, logout, validation, isolation entre entreprises.
+
+## Déploiement Railway
+1. Pousser ce dépôt sur GitHub (`Jobely/api`).
+2. Railway → projet existant (PostgreSQL déjà ajouté) → **New → GitHub Repo → Jobely/api**. Le `Dockerfile` est détecté.
+3. Variables du service API (onglet *Variables*) :
+
+| Variable | Valeur |
+|---|---|
+| `NODE_ENV` | `production` |
+| `MIGRATION_DATABASE_URL` | `${{Postgres.DATABASE_URL}}` |
+| `JOBLY_API_DB_PASSWORD` | mot de passe aléatoire (24+ car. alphanumériques) : `openssl rand -hex 24` |
+| `DATABASE_URL` | `postgresql://jobly_api:${{JOBLY_API_DB_PASSWORD}}@${{Postgres.RAILWAY_PRIVATE_DOMAIN}}:5432/${{Postgres.PGDATABASE}}` |
+| `JWT_ACCESS_SECRET` | `openssl rand -base64 48` |
+| `SWAGGER_ENABLED` | `false` (`true` seulement le temps d'un test : `/docs` est alors public) |
+
+4. *Settings → Deploy* du service API : **Pre-deploy Command** `npm run migrate:prod`, **Healthcheck Path** `/health` (délai 60 s), redémarrage *On Failure* (5 essais). À régler à la main : Railway **ignore `railway.json` pour les nouveaux services** (et pour tous à partir du 01/01/2027). Sans ces réglages, le déploiement affiche `SUCCESS` alors que les migrations n'ont pas tourné.
+   Puis *Settings → Networking → Generate Domain*.
+5. Vérifier : `curl https://<domaine>/health` → `{"status":"ok"}`.
+
+Déploiement manuel depuis ce dossier : `railway up -s api -e production` (toujours préciser `-s api`).
+PostgreSQL **18** partout : Railway, développement local et CI. Un ancien volume local créé en 17 n'est pas lisible en 18 : exporter ses données avant de le recréer.
+
+`MIGRATION_DATABASE_URL` (propriétaire) est retirée de l'environnement du processus API par le `CMD` du `Dockerfile` ; seul le pré-déploiement l'utilise. Ne pas définir de *Custom Start Command* sur Railway : elle contournerait ce retrait. La variable reste définie sur le service Railway ; l'isolation complète demanderait un service de migration séparé.
+
+## Endpoints (tonight)
+| Méthode | Route | Rôle |
+|---|---|---|
+| POST | `/auth/register-company` | Crée entreprise + propriétaire + essai 14 j ; renvoie la session |
+| POST | `/auth/login` | Connexion (`companyId` si plusieurs entreprises) |
+| POST | `/auth/refresh` | Rotation du refresh token |
+| POST | `/auth/logout` | Révoque la session |
+| GET | `/me` | Profil, entreprise, employé, permissions |
+| GET | `/health` | Santé + base |
+
+Erreurs : `{ statusCode, code, message }`. Le champ `code` est stable (`invalid_credentials`, `rate_limited`, `email_unavailable`, `session_revoked`, `validation_error`…) et se mappe sur `AppFailureType` côté Flutter ; les textes affichés restent dans les fichiers ARB.
+
+```bash
+curl -X POST $URL/auth/register-company -H 'content-type: application/json' -d '{
+  "legalName":"Atelier Démo SARL","displayName":"Atelier Démo","countryCode":"TG","currency":"XOF",
+  "timezone":"Africa/Lome","ownerFirstName":"Amina","ownerLastName":"Koffi",
+  "email":"amina@demo.test","password":"Motdepasse-Solide-2026"}'
+```
+
+## Décisions et limites connues
+- **Ajouts au schéma v0.1** : migration 013 (fonctions `find_session_by_refresh_hash`, `revoke_session_family`, nécessaires au refresh car la RLS de `device_session` exige l'utilisateur) ; migration 014 (rôle `jobly_api`).
+- **À faire avant la production** : vérification d'e-mail (le compte est actif dès l'inscription), MFA (TOTP), événements de connexion dans `audit.audit_log`, double refresh simultané (un second appel concurrent est traité comme une réutilisation et révoque la session), sauvegardes Railway et plan de restauration.
+- NestJS est fixé en v11 et Kysely en 0.28 (versions CommonJS compatibles Jest) ; TypeScript en 6.x (exigé par le CLI Nest).
+- Le port/hôte écoute sur `0.0.0.0`, `trust proxy` activé (proxy Railway).

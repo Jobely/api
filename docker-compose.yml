@@ -1,0 +1,20 @@
+# Base PostgreSQL locale (développement). L'API tourne sur la machine : pnpm start:dev
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: jobly
+    ports:
+      - "5432:5432"
+    volumes:
+      # Depuis PostgreSQL 18, le volume se monte sur le dossier parent (données dans 18/docker)
+      - jobly_pg:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d jobly"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  jobly_pg:

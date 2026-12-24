@@ -1,0 +1,28 @@
+import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { AuthModule } from './auth/auth.module';
+import { APP_ENV, ConfigModule } from './config/config.module';
+import type { AppEnv } from './config/env';
+import { DatabaseModule } from './database/database.module';
+import { HealthController } from './health/health.controller';
+import { MeModule } from './me/me.module';
+
+@Module({
+  imports: [
+    ConfigModule,
+    DatabaseModule,
+    ThrottlerModule.forRootAsync({
+      inject: [APP_ENV],
+      useFactory: (env: AppEnv) => ({
+        throttlers: [{ ttl: 60_000, limit: 120 }],
+        skipIf: () => env.throttleDisabled,
+      }),
+    }),
+    AuthModule,
+    MeModule,
+  ],
+  controllers: [HealthController],
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+})
+export class AppModule {}

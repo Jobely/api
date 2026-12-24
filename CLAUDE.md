@@ -1,0 +1,79 @@
+# Jobely API — contexte pour Claude Code
+
+Backend de **Jobely** (anciennement Jobly) : plateforme SaaS RH multi-entreprises pour TPE/PME/startups.
+Application mobile Flutter : github.com/Jobely/mobile. Ce dépôt (`Jobely/api`) est le backend indépendant,
+source d'autorité pour toutes les opérations sensibles. Langue de travail avec l'utilisateur : **français**.
+
+## Stack (décisions validées, ne pas changer sans demander)
+- NestJS **11** (CommonJS ; la v12 est ESM-only et casse Jest), TypeScript **6.x** (exigé par le CLI Nest)
+- PostgreSQL 18, **Kysely 0.28** pour les requêtes typées, **node-pg-migrate** pour les migrations SQL
+- **Pas de Prisma** : le schéma utilise RLS, triggers, fonctions et 9 schémas SQL
+- Docker + **Railway** (API + Postgres), CI GitHub Actions, pnpm
+- Firebase : uniquement pour les notifications push (FCM) plus tard
+
+## Règles non négociables
+1. **Isolation multi-entreprises par RLS PostgreSQL.** Toute requête passe par `DbService.withContext(ctx, …)`,
+   qui pose `app.current_user / app.current_company / app.current_membership` depuis le **jeton signé**, jamais
+   depuis un paramètre client. Ne jamais requêter la base en dehors de `DbService`.
+2. L'API se connecte avec le rôle **`jobly_api`** (sans BYPASSRLS). Ne jamais utiliser l'utilisateur propriétaire
+   de Railway (superutilisateur, ignore la RLS) : il sert uniquement aux migrations.
+3. **Permissions vérifiées côté serveur à chaque opération protégée** (`iam.effective_permissions`).
+   Le masquage dans Flutter n'est qu'un confort visuel.
+4. Salaires masqués par défaut, jamais dans les logs, notifications ou exports non autorisés ; tout accès salarial
+   est journalisé dans `audit`. Validation humaine obligatoire avant tout paiement. Jobely ne paie pas depuis l'app.
+5. Heures déclarées = enregistrement initial officiel ; états Submitted, Confirmed, Disputed, CorrectionRequested,
+   Corrected, Closed ; historique complet, jamais d'écrasement ; calculs côté serveur.
+6. Limites d'abonnement (nombre de collaborateurs) contrôlées côté serveur via un système centralisé d'entitlements.
+   Jamais de suppression de données à l'expiration d'un abonnement.
+7. IA : suggestions uniquement, mêmes permissions que l'utilisateur, aucune décision automatique sur paie,
+   sanctions ou recrutement.
+8. Ne pas inventer de règles métier : signaler les ambiguïtés et proposer une solution à valider.
+   Ne jamais simuler une opération réussie, ne jamais désactiver une protection pour faciliter le développement.
+9. Une fonctionnalité n'est terminée qu'avec ses tests (dont tests de permissions et d'isolation entre entreprises).
+
+## Schéma et migrations
+- `migrations/` découpe le schéma v0.1 (001 à 012), plus : 013 fonctions de refresh (`find_session_by_refresh_hash`,
+  `revoke_session_family`, nécessaires car la RLS de `device_session` exige l'utilisateur), 014 rôle `jobly_api`.
+- Les migrations tournent **en transaction** (le seed des rôles utilise une table temporaire).
+- Le mot de passe de `jobly_api` est posé par `scripts/set-api-role-password.js` (jamais dans un fichier SQL : il
+  apparaîtrait dans les logs).
+- `platform.provision_company(...)` crée entreprise, abonnement d'essai, propriétaire et audit en une transaction.
+  Elle remet `app.auth_flow` à `off` en sortant. Elle ne contrôle **pas** l'unicité de l'e-mail : l'API le fait (409).
+- Diagrammes de classes et schéma d'origine : fichiers du projet claude.ai « JOBLY ».
+
+## Commandes
+```bash
+docker compose up -d db
+cp .env.example .env            # remplacer les secrets, puis charger les variables
+pnpm install
+pnpm migrate                    # migrations + rôle jobly_api
+pnpm start:dev                  # Swagger : http://localhost:3000/docs
+pnpm typecheck && pnpm build
+pnpm test                       # e2e : exige une base jobly_e2e migrée (voir README)
+```
+
+## État actuel
+Fait et testé en local (11 tests e2e verts, chemin de production vérifié hors Docker) :
+`POST /auth/register-company`, `/auth/login`, `/auth/refresh` (rotation + détection de réutilisation),
+`/auth/logout`, `GET /me`, `GET /health`. Verrouillage après 5 échecs, limitation de débit, validation stricte.
+
+**Déployé sur Railway** (service `api`, PostgreSQL 18) : build Docker, migrations de pré-déploiement et `/health` vérifiés.
+Railway ignore `railway.json` pour ce service : pré-déploiement et healthcheck sont réglés sur le service (voir README).
+Déploiement manuel : `railway up -s api -e production` (toujours préciser `-s api`).
+
+## À faire ensuite (ordre convenu)
+1. ~~Valider le déploiement Railway~~ : fait. Reste à relier `Jobely/api` (GitHub) au service `api`.
+2. Module **employés** : invitations avec contrôle de la limite de la formule, liste et fiche, garde de permissions
+   serveur réutilisable (décorateur + `iam.effective_permissions`).
+3. Pointage (heures), puis congés, puis paie, puis abonnements/paiements.
+4. Brancher l'app Flutter sur les endpoints d'authentification (codes d'erreur stables : `invalid_credentials`,
+   `rate_limited`, `email_unavailable`, `session_revoked`, `validation_error`… à mapper sur `AppFailureType`).
+
+## Dette connue avant la production
+Vérification d'e-mail (le compte est actif dès l'inscription), MFA TOTP, événements de connexion dans `audit`,
+un double refresh simultané révoque la session (traité comme une réutilisation), sauvegardes Railway et plan de
+restauration. Ne jamais commiter de secrets ; en production, variables Railway uniquement.
+
+## Méthode
+Travailler par étapes, présenter un court plan avant chaque intervention importante, vérifier l'existant avant de
+créer un composant ou service (pas de duplication), documenter les décisions dans le README.
