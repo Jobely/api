@@ -25,7 +25,7 @@ export class BrevoEmailSender extends EmailSender {
         headers: { 'api-key': this.env.brevoApiKey!, 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify({
           sender: { email: this.env.emailSenderAddress, name: this.env.emailSenderName },
-          to: [message.to], subject: message.subject, htmlContent: message.html,
+          to: [message.to], subject: message.subject, htmlContent: message.html, textContent: message.text,
         }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });

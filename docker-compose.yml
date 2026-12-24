@@ -39,8 +39,8 @@ services:
       # Par défaut : page de paiement factice, sans argent. « fedapay » dans .env : bac à sable FedaPay.
       PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-test}
       PUBLIC_API_URL: ${PUBLIC_API_URL:-http://10.0.2.2:3000}
-      # Lien ouvert par l'application mobile compilée en debug.
-      INVITATION_URL: jobely://app/activate
+      # Page ouverte par l'invité. Depuis un vrai téléphone : adresse de l'ordinateur sur le Wi-Fi (voir README).
+      INVITATION_URL: ${INVITATION_URL:-http://localhost:3000/invitation/}
     ports: ["3000:3000"]
     depends_on:
       migrate: { condition: service_completed_successfully }

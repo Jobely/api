@@ -12,12 +12,13 @@ type Json = Record<string, unknown>;
 export interface FedaPayConfig { secretKey: string; webhookSecret?: string; apiUrl: string }
 
 /**
- * FedaPay (https://docs.fedapay.com) : mobile money et cartes, en francs CFA (XOF) uniquement.
+ * FedaPay (https://docs.fedapay.com) : mobile money, en francs CFA (XOF) uniquement.
  * Les formats de réponse et de signature suivent le SDK officiel fedapay-node.
  */
 export class FedaPayProvider extends PaymentProvider {
   readonly name = 'fedapay';
-  readonly methods: readonly PaymentMethod[] = ['mobile_money', 'card'];
+  // La carte n'est pas proposée sur la page de notre compte (constaté le 24/12/2026) : ne pas l'annoncer.
+  readonly methods: readonly PaymentMethod[] = ['mobile_money'];
   private readonly logger = new Logger(FedaPayProvider.name);
   private readonly currencies = new Map<number, string>();
 

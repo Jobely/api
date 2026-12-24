@@ -30,6 +30,12 @@ export class LoginDto {
   @IsOptional() @IsUUID() companyId?: string;
 }
 
+export class ChangePasswordDto {
+  @ApiPropertyOptional({ description: 'Exigé, sauf si le mot de passe actuel est provisoire (la session vient de le vérifier).' })
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(128) currentPassword?: string;
+  @ApiProperty() @IsString() @MinLength(12) @MaxLength(128) @Matches(/[A-Z]/) @Matches(/[0-9]/) newPassword: string;
+}
+
 export class RefreshDto {
   @ApiProperty() @IsString() @MinLength(20) @MaxLength(200) refreshToken: string;
 }

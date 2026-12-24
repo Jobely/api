@@ -5,6 +5,7 @@ import { writeAudit } from '../audit/audit';
 import { AuthService, ClientMeta, SessionResponse } from '../auth/auth.service';
 import { isStrongPassword } from '../auth/dto/auth.dto';
 import { TokenService } from '../auth/token.service';
+import { temporaryPassword } from './temporary-password';
 import { apiError } from '../common/api-error';
 import { mapPgError } from '../common/pg-error';
 import { APP_ENV } from '../config/config.module';
@@ -14,13 +15,21 @@ import type { RequestContext } from '../database/request-context';
 import { lockEmployeeInScope } from '../employees/employee-scope';
 import { EmailSender } from '../email/email-sender';
 import { PRIVACY_POLICY_VERSION } from '../legal/privacy-policy';
-import type { AcceptInvitationDto, InviteEmployeeDto } from './dto/invitation.dto';
+import type { AcceptInvitationDto, ConfirmInvitationDto, InviteEmployeeDto } from './dto/invitation.dto';
 import { invitationEmail } from './invitation-email';
 
 const VALIDITY_DAYS = 7;
+const TEMPORARY_PASSWORD_DAYS = 7;
 /** Garde-fou contre l'envoi de courrier indésirable au nom de Jobely. */
 export const MAX_EMAILS_PER_DAY = 50;
 
+/** Acceptation depuis la page web : aucune session n'y est ouverte. */
+export interface ConfirmationResponse {
+  email: string;
+  /** Affiché une seule fois ; absent si la personne avait déjà un compte. */
+  temporaryPassword: string | null;
+  expiresAt: string | null;
+}
 export interface InvitationResponse {
   email: string;
   delivery: 'email' | 'link';
@@ -28,7 +37,7 @@ export interface InvitationResponse {
   /** Uniquement pour « link », et une seule fois : le jeton n'est stocké que haché. */
   link?: string;
 }
-interface FoundInvitation { email: string; first_name: string; company_name: string; expires_at: Date; user_id: string | null }
+interface FoundInvitation { email: string; first_name: string; company_name: string; expires_at: Date; user_id: string | null; password_pending: boolean }
 
 @Injectable()
 export class InvitationsService {
@@ -51,13 +60,18 @@ export class InvitationsService {
     const created = await this.db.withContext(ctx, async (trx) => {
       const employee = await lockEmployeeInScope(trx, ctx, employeeId, 'employees.create', meta);
       if (!employee) return null;
-      if (employee.membership_id) throw apiError.alreadyMember();
       if (employee.status === 'archived') throw apiError.employeeArchived();
-      const email = dto.email ?? employee.work_email;
+      let email = dto.email ?? employee.work_email;
+      if (employee.membership_id) {
+        // Déjà membre : seulement s'il n'a jamais choisi son mot de passe, et à l'adresse de son compte.
+        const pending = await sql<{ email: string | null }>`select platform.member_awaiting_password(${employee.membership_id}) as email`.execute(trx);
+        email = pending.rows[0].email;
+        if (!email) throw apiError.alreadyMember();
+      }
       if (!email) throw apiError.invalidField('email', 'isNotEmpty');
 
       const checks = await sql<{ taken: boolean; sent: number; company_name: string }>`
-        select exists (select 1 from hr.employee o where o.work_email = ${email} and o.membership_id is not null) as taken,
+        select exists (select 1 from hr.employee o where o.work_email = ${email} and o.membership_id is not null and o.id <> ${employeeId}) as taken,
                (select count(*)::int from platform.invitation i
                  where i.delivery = 'email' and i.created_at > now() - interval '24 hours') as sent,
                (select c.display_name from platform.company c where c.id = ${ctx.companyId}) as company_name`.execute(trx);
@@ -75,7 +89,7 @@ export class InvitationsService {
                 now() + make_interval(days => ${VALIDITY_DAYS}), ${dto.delivery})
         returning id, expires_at`.execute(trx);
       await sql`update hr.employee
-                   set status = case when status = 'active' then 'pending' else status end,
+                   set status = case when status = 'active' and membership_id is null then 'pending' else status end,
                        work_email = coalesce(work_email, ${email})
                  where id = ${employeeId}`.execute(trx);
       await writeAudit(trx, ctx, {
@@ -124,7 +138,9 @@ export class InvitationsService {
     return {
       companyName: i.company_name, firstName: i.first_name, email: i.email,
       expiresAt: i.expires_at.toISOString(), accountExists: i.user_id !== null,
+      passwordPending: i.password_pending, // déjà acceptée : un nouveau mot de passe provisoire peut être demandé
       privacyPolicyVersion: PRIVACY_POLICY_VERSION, // à renvoyer à l'acceptation
+      apps: { ios: this.env.appStoreUrl ?? null, android: this.env.playStoreUrl ?? null }, // null : pas encore publiée
     };
   }
 
@@ -135,7 +151,7 @@ export class InvitationsService {
     let userId: string | null = null;
     let passwordHash: string | null = null;
     if (invitation.user_id) {
-      userId = await this.auth.verifyCredentials(invitation.email, dto.password);
+      userId = await this.existingAccount(invitation, dto.password);
     } else {
       if (!isStrongPassword(dto.password)) throw apiError.invalidField('password', 'isStrongPassword');
       passwordHash = await argon2.hash(dto.password, { type: argon2.argon2id });
@@ -148,7 +164,43 @@ export class InvitationsService {
     return this.auth.openSession(r.o_user_id, r.o_company_id, r.o_membership_id, r.o_company_name, meta);
   }
 
+  /**
+   * Accepte depuis la page web, sans ouvrir de session. Nouveau compte : mot de passe provisoire, aléatoire
+   * et propre à cette personne, à changer à la première connexion. Compte existant : son mot de passe actuel.
+   */
+  async confirm(dto: ConfirmInvitationDto): Promise<ConfirmationResponse> {
+    const invitation = await this.find(dto.token);
+    if (dto.privacyPolicyVersion !== PRIVACY_POLICY_VERSION) throw apiError.privacyPolicyChanged();
+    const tokenHash = this.tokens.hashRefreshToken(dto.token);
+
+    if (invitation.user_id && !invitation.password_pending) {
+      if (!dto.password) throw apiError.invalidField('password', 'isNotEmpty');
+      const userId = await this.existingAccount(invitation, dto.password);
+      await sql`select 1 from platform.accept_invitation(${tokenHash}, ${userId}::uuid, null::text, ${PRIVACY_POLICY_VERSION}::text)`
+        .execute(this.db.kysely).catch((e) => { throw mapPgError(e); });
+      return { email: invitation.email, temporaryPassword: null, expiresAt: null };
+    }
+
+    const password = temporaryPassword();
+    const hash = await argon2.hash(password, { type: argon2.argon2id });
+    const { rows } = await sql<{ o_email: string; o_expires_at: Date }>`
+      select * from platform.accept_invitation_temporary(${tokenHash}, ${hash}, ${PRIVACY_POLICY_VERSION}, ${TEMPORARY_PASSWORD_DAYS}::int)`
+      .execute(this.db.kysely).catch((e) => { throw mapPgError(e); });
+    return { email: rows[0].o_email, temporaryPassword: password, expiresAt: rows[0].o_expires_at.toISOString() };
+  }
+
   // ------------------------------------------------------------------ interne
+  /**
+   * Un compte encore protégé par un mot de passe provisoire ne peut rejoindre aucune autre entreprise :
+   * celle qui l'a créé peut encore renouveler ce mot de passe.
+   */
+  private async existingAccount(invitation: FoundInvitation, password: string): Promise<string> {
+    if (invitation.password_pending) throw apiError.invitationInvalid();
+    const account = await this.auth.verifyCredentials(invitation.email, password);
+    if (account.temporaryPassword) throw apiError.passwordChangeRequired();
+    return account.id;
+  }
+
   private async cancelUndelivered(ctx: RequestContext, employeeId: string, invitationId: string): Promise<void> {
     try {
       await this.db.withContext(ctx, async (trx) => {

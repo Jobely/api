@@ -1,0 +1,58 @@
+/* Couleurs de la charte Jobely (app_colors.dart de l'application mobile). */
+:root {
+  --ink: #0b1020; --primary: #4f46e5; --primary-dark: #3730a3; --primary-soft: #eef2ff; --on-primary: #ffffff;
+  --text: #101828; --muted: #667085; --border: #e4e7ec; --border-strong: #d0d5dd; --background: #f7f8fa; --surface: #ffffff;
+  --error: #b42318; --error-soft: #fef3f2; --success: #067647; --success-soft: #ecfdf3;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --primary: #818cf8; --primary-dark: #a5b4fc; --primary-soft: #232a52; --on-primary: #0b1020;
+    --text: #f2f4f7; --muted: #98a2b3; --border: #2a3350; --border-strong: #3a4566; --background: #0b1020; --surface: #151b2e;
+    --error: #fda29b; --error-soft: #55160c; --success: #6ce9a6; --success-soft: #053d2a;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--background); color: var(--text); font: 16px/1.5 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header { background: var(--ink); padding: 32px 16px 96px; text-align: center; }
+header img { height: auto; max-width: 180px; }
+main { max-width: 480px; margin: -64px auto 0; padding: 0 16px; }
+footer { max-width: 480px; margin: 0 auto; padding: 24px 16px 40px; color: var(--muted); font-size: 14px; text-align: center; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 28px 24px; margin-bottom: 16px; }
+h1 { font-size: 24px; line-height: 1.25; margin: 0 0 12px; text-wrap: balance; overflow-wrap: anywhere; }
+h1:focus { outline: none; }
+h2 { font-size: 17px; line-height: 1.35; margin: 0 0 8px; }
+p { margin: 0 0 16px; }
+.hello { color: var(--muted); margin-bottom: 4px; }
+.muted { color: var(--muted); font-size: 14px; }
+.center { text-align: center; margin: 24px 0; }
+dl { margin: 0 0 20px; padding: 12px 16px; background: var(--background); border-radius: 12px; }
+dt { color: var(--muted); font-size: 13px; }
+dd { margin: 0; font-weight: 600; }
+.email { overflow-wrap: anywhere; }
+.field { margin-bottom: 20px; }
+.field label { display: block; font-weight: 600; font-size: 14px; margin-bottom: 6px; }
+.field input { width: 100%; min-height: 48px; padding: 0 14px; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px; }
+.check { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
+.check input { width: 22px; height: 22px; margin: 1px 0 0; flex: none; accent-color: var(--primary); }
+.link { background: none; border: 0; padding: 10px 0 10px 34px; margin-bottom: 12px; font: inherit; font-size: 14px; font-weight: 600; color: var(--primary); text-align: left; cursor: pointer; }
+.button { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 52px; padding: 12px 20px; border: 0; border-radius: 999px; background: var(--primary); color: var(--on-primary); font: inherit; font-weight: 600; text-align: center; text-decoration: none; cursor: pointer; }
+.button:hover { background: var(--primary-dark); }
+.button:disabled { opacity: .6; cursor: default; }
+.button + .button { margin-top: 12px; }
+.button.secondary { background: var(--primary-soft); color: var(--primary); }
+:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+.error { background: var(--error-soft); color: var(--error); padding: 12px 14px; border-radius: 12px; font-size: 14px; }
+.badge { display: inline-block; background: var(--success-soft); color: var(--success); font-size: 13px; font-weight: 600; padding: 4px 12px; border-radius: 999px; }
+ol { list-style: none; counter-reset: step; margin: 20px 0 0; padding: 0; }
+ol > li { counter-increment: step; position: relative; padding: 0 0 20px 44px; }
+ol > li:last-child { padding-bottom: 0; }
+ol > li > :last-child { margin-bottom: 0; }
+ol > li::before { content: counter(step); position: absolute; left: 0; top: -2px; width: 28px; height: 28px; border-radius: 50%; background: var(--primary-soft); color: var(--primary); font-weight: 700; font-size: 14px; display: grid; place-items: center; }
+.secret { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; background: var(--primary-soft); border-radius: 12px; padding: 8px 8px 8px 14px; margin-bottom: 10px; }
+.secret output { font: 600 17px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; user-select: all; -webkit-user-select: all; }
+.secret button { min-height: 44px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--surface); color: var(--primary); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+dialog { width: min(560px, calc(100vw - 32px)); max-height: 85vh; overflow: auto; border: 0; border-radius: 20px; padding: 24px; background: var(--surface); color: var(--text); }
+dialog::backdrop { background: rgb(11 16 32 / 60%); }
+dialog h3 { font-size: 15px; margin: 20px 0 4px; }
+dialog p { font-size: 15px; white-space: pre-line; }

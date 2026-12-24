@@ -1,13 +1,14 @@
-import { BadRequestException, Inject, Injectable, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, OnModuleInit, UnauthorizedException } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { randomUUID } from 'crypto';
 import { sql } from 'kysely';
+import { writeAudit } from '../audit/audit';
 import { apiError } from '../common/api-error';
 import { APP_ENV } from '../config/config.module';
 import type { AppEnv } from '../config/env';
 import { DbService, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
-import { LoginDto, RefreshDto, RegisterCompanyDto } from './dto/auth.dto';
+import { ChangePasswordDto, LoginDto, RefreshDto, RegisterCompanyDto } from './dto/auth.dto';
 import { TokenService } from './token.service';
 
 export interface ClientMeta { ip?: string; userAgent?: string; deviceLabel?: string }
@@ -79,11 +80,11 @@ export class AuthService implements OnModuleInit {
   }
 
   // ------------------------------------------------------------------ connexion
-  /** Vérifie e-mail et mot de passe, avec verrouillage après échecs ; renvoie l'identifiant du compte actif. */
-  async verifyCredentials(email: string, password: string): Promise<string> {
+  /** Vérifie e-mail et mot de passe, avec verrouillage après échecs ; renvoie le compte actif. */
+  async verifyCredentials(email: string, password: string): Promise<{ id: string; temporaryPassword: boolean }> {
     const user = await this.db.withAuthFlow((trx) =>
       trx.selectFrom('platform.user_account')
-        .select(['id', 'password_hash', 'status', 'locked_until'])
+        .select(['id', 'password_hash', 'status', 'locked_until', 'temporary_password_expires_at'])
         .where('email', '=', email).executeTakeFirst(),
     );
 
@@ -100,11 +101,13 @@ export class AuthService implements OnModuleInit {
       throw apiError.invalidCredentials();
     }
     if (user.status !== 'active') throw apiError.accountNotActive();
-    return user.id;
+    const temporaryUntil = user.temporary_password_expires_at;
+    if (temporaryUntil && temporaryUntil <= new Date()) throw apiError.temporaryPasswordExpired();
+    return { id: user.id, temporaryPassword: temporaryUntil !== null };
   }
 
   async login(dto: LoginDto, meta: ClientMeta): Promise<SessionResponse | CompanySelectionResponse> {
-    const userId = await this.verifyCredentials(dto.email, dto.password);
+    const { id: userId } = await this.verifyCredentials(dto.email, dto.password);
 
     return this.db.withUser(userId, async (trx) => {
       const { rows } = await sql<CompanyRow>`select * from platform.list_user_companies(${userId})`.execute(trx);
@@ -128,6 +131,38 @@ export class AuthService implements OnModuleInit {
         .where('id', '=', userId).execute();
       return this.issueSession(trx, userId, chosen.company_id, chosen.membership_id, chosen.display_name, meta);
     });
+  }
+
+  /** Remplace le mot de passe et ferme les autres sessions. Un mot de passe provisoire n'a pas à être ressaisi. */
+  async changePassword(ctx: RequestContext, dto: ChangePasswordDto, meta: ClientMeta): Promise<void> {
+    const access = { allowInactiveSubscription: true, allowTemporaryPassword: true };
+    const user = await this.db.withContext(ctx, (trx) =>
+      trx.selectFrom('platform.user_account').select(['email', 'password_hash', 'temporary_password_expires_at'])
+        .where('id', '=', ctx.userId).executeTakeFirstOrThrow(), access);
+
+    if (!user.temporary_password_expires_at) {
+      if (!dto.currentPassword) throw apiError.invalidField('currentPassword', 'isNotEmpty');
+      // Même compteur d'échecs qu'à la connexion : une session volée ne permet pas d'essayer des mots de passe.
+      await this.verifyCredentials(user.email, dto.currentPassword).catch((e) => {
+        throw e instanceof UnauthorizedException ? apiError.currentPasswordInvalid() : e;
+      });
+    }
+    if (user.password_hash && await argon2.verify(user.password_hash, dto.newPassword)) throw apiError.invalidField('newPassword', 'isDifferent');
+
+    const hash = await argon2.hash(dto.newPassword, { type: argon2.argon2id });
+    await this.db.withContext(ctx, async (trx) => {
+      const changed = await trx.updateTable('platform.user_account')
+        .set({ password_hash: hash, temporary_password_expires_at: null, failed_login_count: 0, locked_until: null })
+        .where('id', '=', ctx.userId).where('password_hash', '=', user.password_hash).returning('id').executeTakeFirst();
+      if (!changed) throw apiError.sessionRevoked(); // course : mot de passe déjà changé ailleurs
+      await trx.updateTable('platform.device_session')
+        .set({ revoked_at: new Date(), revoked_reason: 'password_changed' })
+        .where('user_id', '=', ctx.userId).where('id', '!=', ctx.sessionId).where('revoked_at', 'is', null).execute();
+      await writeAudit(trx, ctx, {
+        action: 'account.credentials_changed', resourceType: 'user_account', resourceId: ctx.userId, ip: meta.ip, userAgent: meta.userAgent,
+        details: { first: user.temporary_password_expires_at !== null },
+      });
+    }, access);
   }
 
   // -------------------------------------------------------------------- refresh
@@ -175,7 +210,7 @@ export class AuthService implements OnModuleInit {
       trx.updateTable('platform.device_session')
         .set({ revoked_at: new Date(), revoked_reason: 'logout' })
         .where('id', '=', ctx.sessionId).where('revoked_at', 'is', null).execute(),
-      { allowInactiveSubscription: true },
+      { allowInactiveSubscription: true, allowTemporaryPassword: true },
     );
   }
 

@@ -2,6 +2,8 @@ export interface EmailMessage {
   to: { email: string; name?: string };
   subject: string;
   html: string;
+  /** Version texte : lecteurs d'écran, messageries sans HTML, filtres antispam. */
+  text?: string;
 }
 
 /** Envoi d'un e-mail transactionnel. Lève une erreur si le prestataire n'a pas accepté le message. */

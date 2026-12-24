@@ -1,5 +1,6 @@
 import { asOwner, createTestApp, PASSWORD, Session, TestApp, uniq } from './helpers';
 import { sql } from 'kysely';
+import { loadEnv } from '../src/config/env';
 import { PRIVACY_POLICY_VERSION } from '../src/legal/privacy-policy';
 import { MAX_EMAILS_PER_DAY } from '../src/invitations/invitations.service';
 
@@ -94,7 +95,7 @@ describe('Employés : création et invitations', () => {
       const email = mail();
       const r = await invite(id, { delivery: 'link', email });
       expect(r.status).toBe(201);
-      expect(r.body.link).toMatch(/^https:\/\/app\.demo\.test\/invitation#token=[\w-]{43}$/);
+      expect(r.body.link).toMatch(/^https:\/\/app\.demo\.test\/invitation\/#token=[\w-]{43}$/);
       expect(t.mailer.sent).toHaveLength(0);
       expect(await status(id)).toBe('pending');
       const token = tokenOf(r.body.link);
@@ -248,6 +249,182 @@ describe('Employés : création et invitations', () => {
       expect(result(await t.del(`/employees/${id}/invitation`, other))).toEqual([404, 'employee_not_found']);
       expect(await status(id)).toBe('pending');
       expect((await t.http.post(`/employees/${id}/invitation`).send({ delivery: 'link' })).status).toBe(401);
+    });
+  });
+
+  describe('page web et mot de passe provisoire', () => {
+    const OWN = 'Choisi-Par-Moi-2026';
+    const preview = async (token: string) => (await t.http.post('/invitations/preview').send({ token })).body;
+    const confirm = (token: string, body: object = {}) =>
+      t.http.post('/invitations/confirm').send({ token, privacyPolicyVersion: PRIVACY_POLICY_VERSION, ...body });
+    const login = (email: string, password: string) => t.http.post('/auth/login').send({ email, password });
+    const change = (s: Session, body: object) => t.post('/auth/change-password', s, body);
+    const expire = (email: string) => asOwner('update platform.user_account set temporary_password_expires_at = now() where email = $1', [email]);
+    /** Invité ayant accepté sur la page, sans s'être encore connecté. */
+    const confirmed = async () => {
+      const { id } = await create();
+      const { email, token } = await inviteLink(id);
+      const r = await confirm(token);
+      expect(r.status).toBe(200);
+      return { id, email, token, password: r.body.temporaryPassword as string, body: r.body };
+    };
+
+    it('sert la page sans le jeton, avec une politique de sécurité stricte', async () => {
+      const page = await t.http.get('/invitation/');
+      expect(page.status).toBe(200);
+      expect(page.headers['content-type']).toContain('text/html');
+      expect(page.headers['content-security-policy']).toMatch(/default-src 'none'; script-src 'self'/);
+      expect(page.headers['content-security-policy']).not.toMatch(/unsafe-inline|upgrade-insecure/);
+      expect(page.text).not.toMatch(/<script>| style=| onclick=/); // sinon bloqué par cette politique
+      for (const f of ['app.js', 'style.css', 'logo.png', 'icon.png']) expect((await t.http.get(`/invitation/${f}`)).status).toBe(200);
+      expect((await t.http.get('/invitation')).headers.location).toBe('/invitation/');
+    });
+
+    it('parcours complet : provisoire, tout est bloqué, changement, accès normal', async () => {
+      const { id, email, token, password, body } = await confirmed();
+      expect(body).toEqual({ email, temporaryPassword: expect.stringMatching(/^[A-Za-z2-9]{4}-[A-Za-z2-9]{4}-[A-Za-z2-9]{4}$/), expiresAt: expect.any(String) });
+      expect(new Date(body.expiresAt).getTime()).toBeGreaterThan(Date.now() + 6.9 * 86_400_000);
+      expect(await status(id)).toBe('active');
+      expect(JSON.stringify(await asOwner('select * from platform.user_account where email = $1', [email]))).not.toContain(password);
+      expect(JSON.stringify(await actions())).not.toContain(password);
+
+      const s = t.session((await login(email, password)).body.accessToken);
+      expect((await t.get('/me', s)).body).toMatchObject({ passwordChangeRequired: true, employee: { id } });
+      for (const r of [await t.get('/employees', s), await t.get('/subscription', s), await t.post('/employees', s, { firstName: 'A', lastName: 'B' })]) {
+        expect(result(r)).toEqual([403, 'password_change_required']);
+      }
+      expect(result(await change(s, { newPassword: 'faible' }))).toEqual([400, 'validation_error']);
+      expect(result(await change(s, { newPassword: password }))).toEqual([400, 'validation_error']); // identique
+      expect((await change(s, { newPassword: OWN })).status).toBe(204);
+
+      expect((await t.get('/me', s)).body.passwordChangeRequired).toBe(false);
+      expect((await t.get('/employees', s)).status).toBe(200);
+      expect(result(await login(email, password))).toEqual([401, 'invalid_credentials']);
+      expect((await login(email, OWN)).status).toBe(200);
+      // Le lien ne peut plus rien faire une fois le mot de passe choisi.
+      expect(result(await confirm(token))).toEqual([404, 'invitation_invalid']);
+      expect((await t.http.post('/invitations/preview').send({ token })).status).toBe(404);
+      expect((await actions()).map((a) => a.action)).toEqual(expect.arrayContaining(['invitation.accepted', 'account.credentials_changed']));
+    });
+
+    it('chaque personne reçoit un mot de passe différent', async () => {
+      expect((await confirmed()).password).not.toBe((await confirmed()).password);
+    });
+
+    it('rouvrir le lien renouvelle le mot de passe provisoire et ferme les sessions ouvertes', async () => {
+      const { email, token, password } = await confirmed();
+      const s = t.session((await login(email, password)).body.accessToken);
+      expect(await preview(token)).toMatchObject({ passwordPending: true });
+      expect(result(await accept(token))).toEqual([404, 'invitation_invalid']);
+      const again = await confirm(token);
+      expect(again.body.temporaryPassword).not.toBe(password);
+      expect(result(await login(email, password))).toEqual([401, 'invalid_credentials']);
+      expect(result(await t.get('/me', s))).toEqual([401, 'session_revoked']);
+      expect((await login(email, again.body.temporaryPassword)).status).toBe(200);
+      expect((await actions()).map((a) => a.action)).toContain('invitation.temporary_access_renewed');
+    });
+
+    it('mot de passe provisoire expiré : connexion refusée, puis nouvelle invitation possible', async () => {
+      const { id, email, password } = await confirmed();
+      await expire(email);
+      expect(result(await login(email, 'Autre-Motdepasse-1'))).toEqual([401, 'invalid_credentials']); // rien n'est révélé sans le bon
+      expect(result(await login(email, password))).toEqual([403, 'temporary_password_expired']);
+      const r = await invite(id, { delivery: 'link', email: mail() });
+      expect(r.status).toBe(201);
+      expect(r.body.email).toBe(email); // toujours l'adresse du compte
+      expect(await status(id)).toBe('active');
+      const renewed = await confirm(tokenOf(r.body.link));
+      const s = t.session((await login(email, renewed.body.temporaryPassword)).body.accessToken);
+      expect((await change(s, { newPassword: OWN })).status).toBe(204);
+      expect(result(await invite(id, { delivery: 'link' }))).toEqual([409, 'already_member']);
+    });
+
+    it('compte existant : mot de passe actuel exigé, jamais remplacé, aucun provisoire', async () => {
+      const other = await t.registerCompany();
+      const email = (await t.get('/me', other)).body.user.email;
+      const { token } = await inviteLink((await create()).id, email);
+      expect(result(await confirm(token))).toEqual([400, 'validation_error']);
+      expect(result(await confirm(token, { password: 'Faux-Motdepasse-1' }))).toEqual([401, 'invalid_credentials']);
+      expect((await confirm(token, { password: PASSWORD })).body).toEqual({ email, temporaryPassword: null, expiresAt: null });
+      expect((await login(email, PASSWORD)).body.companies).toHaveLength(2);
+      expect((await t.get('/me', other)).body.passwordChangeRequired).toBe(false);
+    });
+
+    it('isolation : une autre entreprise ne peut ni renouveler ni rattacher un compte provisoire', async () => {
+      const { email, password, token } = await confirmed();
+      const other = await t.registerCompany();
+      const elsewhere = await t.post('/employees', other, { firstName: 'Afi', lastName: 'Lawson' });
+      const link = tokenOf((await invite(elsewhere.body.id, { delivery: 'link', email }, other)).body.link);
+      expect(await preview(link)).toMatchObject({ accountExists: true, passwordPending: false });
+      expect(result(await confirm(link))).toEqual([400, 'validation_error']);
+      expect(result(await confirm(link, { password }))).toEqual([403, 'password_change_required']);
+      expect(result(await accept(link, password))).toEqual([403, 'password_change_required']);
+      await expect(t.db.withAuthFlow((trx) => sql`select * from platform.accept_invitation_temporary(sha256(convert_to(${link}, 'UTF8')), 'x', 'v', 7)`.execute(trx))).rejects.toMatchObject({ code: 'JB020' });
+      const member = await asOwner<{ id: string }>('select m.id from platform.membership m join platform.user_account u on u.id = m.user_id where u.email = $1', [email]);
+      const seen = await t.db.withContext(other.ctx, (trx) => sql<{ e: string | null }>`select platform.member_awaiting_password(${member[0].id}) e`.execute(trx));
+      expect(seen.rows[0].e).toBeNull();
+      expect((await login(email, password)).status).toBe(200);
+      expect(await preview(token)).toMatchObject({ passwordPending: true });
+    });
+
+    it('archivé, abonnement terminé, politique dépassée : aucun mot de passe', async () => {
+      const a = await confirmed();
+      expect(result(await confirm(a.token, { privacyPolicyVersion: 'ancienne' }))).toEqual([409, 'privacy_policy_changed']);
+      await t.setSubscription(owner, 'trialing', new Date(Date.now() - 1000));
+      expect(result(await confirm(a.token))).toEqual([402, 'subscription_restricted']);
+      // Le changement reste possible : il ne donne accès à aucune donnée de l'entreprise.
+      const s = t.session((await login(a.email, a.password)).body.accessToken);
+      expect((await change(s, { newPassword: OWN })).status).toBe(204);
+      expect(result(await t.get('/employees', s))).toEqual([402, 'subscription_restricted']);
+      await t.setSubscription(owner, 'active', null, new Date(Date.now() + 3_600_000));
+      const b = await confirmed();
+      expect((await t.post(`/employees/${b.id}/archive`, owner)).status).toBeLessThan(300);
+      expect(result(await confirm(b.token))).toEqual([404, 'invitation_invalid']);
+    });
+
+    it('double envoi simultané : le dernier mot de passe affiché reste utilisable', async () => {
+      const { email, token } = await inviteLink((await create()).id);
+      const rs = await Promise.all([confirm(token), confirm(token)]);
+      const passwords = rs.filter((r) => r.status === 200).map((r) => r.body.temporaryPassword);
+      expect(passwords.length).toBeGreaterThan(0);
+      const logins = await Promise.all(passwords.map((p) => login(email, p)));
+      expect(logins.filter((r) => r.status === 200)).toHaveLength(1);
+    });
+
+    it('changement volontaire : mot de passe actuel exigé, autres sessions fermées, verrouillage', async () => {
+      const email = (await t.get('/me', owner)).body.user.email;
+      const elsewhere = t.session((await login(email, PASSWORD)).body.accessToken);
+      expect(result(await change(owner, { newPassword: OWN }))).toEqual([400, 'validation_error']);
+      expect(result(await change(owner, { currentPassword: 'Faux-Motdepasse-1', newPassword: OWN }))).toEqual([400, 'current_password_invalid']);
+      expect((await t.http.post('/auth/change-password').send({ newPassword: OWN })).status).toBe(401);
+      expect((await change(owner, { currentPassword: PASSWORD, newPassword: OWN })).status).toBe(204);
+      expect((await t.get('/me', owner)).status).toBe(200);
+      expect(result(await t.get('/me', elsewhere))).toEqual([401, 'session_revoked']);
+      for (let i = 0; i < 5; i++) await change(owner, { currentPassword: 'Faux-Motdepasse-1', newPassword: PASSWORD });
+      expect(result(await change(owner, { currentPassword: OWN, newPassword: PASSWORD }))).toEqual([429, 'rate_limited']);
+    });
+
+    it('e-mail : lien web, version texte ; adresses des magasins transmises telles que configurées', async () => {
+      const { id } = await create({ workEmail: mail(), firstName: 'Afi' });
+      expect((await invite(id, { delivery: 'email' })).status).toBe(201);
+      const { html, text } = t.mailer.sent[0];
+      const link = /https:\/\/app\.demo\.test\/invitation\/#token=[\w-]{43}/;
+      expect(html).toMatch(link);
+      expect(text).toMatch(link);
+      expect(html).not.toContain('jobely://');
+      expect((await preview(link.exec(text!)![0].split('=')[1])).apps).toEqual({ ios: null, android: 'https://play.google.com/store/apps/details?id=test.jobely' });
+    });
+
+    it('configuration : refuse un lien d\'application, et http en production', () => {
+      const env = (over: Record<string, string>) => {
+        const before = { ...process.env };
+        Object.assign(process.env, over);
+        try { return loadEnv(); } finally { process.env = before; }
+      };
+      expect(() => env({ INVITATION_URL: 'jobely://app/activate' })).toThrow('INVITATION_URL');
+      expect(env({ INVITATION_URL: 'http://192.168.1.10:3000/invitation/' }).invitationUrl).toContain('192.168');
+      expect(() => env({ NODE_ENV: 'production', PAYMENT_PROVIDER: 'none', INVITATION_URL: 'http://a.test/' })).toThrow('INVITATION_URL');
+      expect(() => env({ APP_STORE_URL: 'http://apps.apple.com/x' })).toThrow('APP_STORE_URL');
     });
   });
 });

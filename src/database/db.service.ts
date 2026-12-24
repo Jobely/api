@@ -51,17 +51,19 @@ export class DbService implements OnModuleDestroy {
    * Contexte complet d'une requête authentifiée. Refuse une session révoquée, une appartenance ou une
    * entreprise désactivée, et (par défaut) une entreprise sans essai ni abonnement en cours.
    * allowInactiveSubscription : réservé au profil, à la déconnexion et à la gestion de l'abonnement.
+   * allowTemporaryPassword : réservé au profil, à la déconnexion et au changement de mot de passe.
    */
   withContext<T>(
-    ctx: RequestContext, fn: (trx: Trx) => Promise<T>, opts: { allowInactiveSubscription?: boolean } = {},
+    ctx: RequestContext, fn: (trx: Trx) => Promise<T>, opts: { allowInactiveSubscription?: boolean; allowTemporaryPassword?: boolean } = {},
   ): Promise<T> {
     return this.kysely.transaction().execute(async (trx) => {
       await sql`select set_config('app.current_user', ${ctx.userId}, true),
                        set_config('app.current_company', ${ctx.companyId}, true),
                        set_config('app.current_membership', ${ctx.membershipId}, true)`.execute(trx);
-      const { rows } = await sql<{ access: boolean }>`
-        select billing.has_active_access(c.id) as access
+      const { rows } = await sql<{ access: boolean; temporary: boolean }>`
+        select billing.has_active_access(c.id) as access, u.temporary_password_expires_at is not null as temporary
         from platform.device_session s
+        join platform.user_account u on u.id = s.user_id
         join platform.membership m on m.id = s.membership_id and m.company_id = s.company_id
         join platform.company c on c.id = m.company_id
         where s.id = ${ctx.sessionId} and s.user_id = ${ctx.userId}
@@ -69,6 +71,7 @@ export class DbService implements OnModuleDestroy {
           and s.revoked_at is null and s.expires_at > now()
           and m.status = 'active' and c.status = 'active'`.execute(trx);
       if (!rows[0]) throw apiError.sessionRevoked();
+      if (rows[0].temporary && !opts.allowTemporaryPassword) throw apiError.passwordChangeRequired();
       if (!rows[0].access && !opts.allowInactiveSubscription) throw apiError.subscriptionRestricted();
       return fn(trx);
     });

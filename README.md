@@ -39,6 +39,7 @@ Une ligne par valeur : `NOM=valeur`, sans espace autour de `=`, sans guillemets,
 | `PUBLIC_API_URL` | avec `test` | `http://10.0.2.2:3000` (émulateur Android) |
 | `ADMIN_ENCRYPTION_KEY` | facultatif | `openssl rand -base64 32` : active l'espace admin |
 | `BREVO_API_KEY`, `EMAIL_SENDER_ADDRESS` | facultatif | Compte Brevo : invitations par e-mail (sinon, lien à partager) |
+| `INVITATION_URL` | conseillé | `http://<adresse Wi-Fi de l'ordinateur>:3000/invitation/` (adresse : `ipconfig getifaddr en0`) : s'ouvre sur tout appareil du même Wi-Fi. Elle change avec le réseau : la corriger, relancer `up`, puis inviter de nouveau |
 
 Les migrations tournent en **transaction** (le seed des rôles utilise une table temporaire).
 
@@ -50,7 +51,7 @@ export MIGRATION_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/jobl
        JOBLY_API_DB_PASSWORD=test-password-0123456789-abcdef
 pnpm build && pnpm migrate && pnpm test   # build : la commande create-admin testée utilise dist/
 ```
-Les tests e2e couvrent : FedaPay (faux serveur local : création, signature, statuts, devises, pannes ; aucun appel réel), paiement (page, webhook signé, rejeu, montant inexact, double paiement, droits), abonnement (accès par date, changements, factures, droits en base), espace admin (accès, étanchéité, formules, régions, prix), permissions, blocage par abonnement, inscription, login, verrouillage, rotation/réutilisation du refresh, logout, validation, isolation entre entreprises.
+Les tests e2e couvrent : FedaPay (faux serveur local : création, signature, statuts, devises, pannes ; aucun appel réel), paiement (page, webhook signé, rejeu, montant inexact, double paiement, droits), abonnement (accès par date, changements, factures, droits en base), espace admin (accès, étanchéité, formules, régions, prix), permissions, blocage par abonnement, page d'invitation et mot de passe provisoire, inscription, login, verrouillage, rotation/réutilisation du refresh, logout, validation, isolation entre entreprises.
 
 ## Déploiement Railway
 1. Pousser ce dépôt sur GitHub (`Jobely/api`).
@@ -101,7 +102,12 @@ PostgreSQL **18** partout : Railway, développement local et CI. Un ancien volum
 - À définir : l'effet des statuts `on_leave` et `suspended` sur l'accès. L'API ne permet pas encore de les poser.
 
 ## Invitations
-- Le lien vaut 7 jours et sert une fois ; seul le hachage du jeton est stocké. Il est placé dans le fragment (`INVITATION_URL#token=…`) : l'application le lit et le transmet dans le corps de la requête.
+- **Page web** servie par l'API (`/invitation/`, fichiers de `src/invitations/page`), aux couleurs de la charte : l'invité lit la politique, accepte, reçoit son accès, puis ouvre ou installe l'application. Un lien `jobely://` ne s'ouvre pas depuis une messagerie : l'API refuse de démarrer avec une telle `INVITATION_URL`.
+- Le lien vaut 7 jours ; seul le hachage du jeton est stocké. Il est placé dans le fragment (`INVITATION_URL#token=…`) : il n'apparaît dans aucun journal, la page le transmet dans le corps de la requête.
+- **Mot de passe provisoire** (nouveau compte) : aléatoire, propre à chaque personne, valable 7 jours, affiché une seule fois sur la page, stocké haché. Il n'est **jamais** envoyé par e-mail ni montré à l'administrateur, et n'est jamais commun à plusieurs personnes.
+- **Changement imposé par le serveur** : tant qu'il n'est pas remplacé, toute route répond 403 `password_change_required`, sauf `GET /me` (`passwordChangeRequired: true`), `/auth/change-password`, `/auth/logout` et `/auth/refresh`.
+- **Perdu ou expiré** : rouvrir le lien donne un nouveau mot de passe provisoire et ferme les sessions ouvertes, tant que la personne n'a pas choisi le sien. Lien expiré : l'entreprise l'invite de nouveau, à la même adresse. Après le choix, le lien ne sert plus à rien.
+- Un compte encore provisoire ne peut pas rejoindre une autre entreprise (403 `password_change_required`) : celle qui l'a créé peut encore renouveler son accès.
 - Une invitation donne **uniquement** le rôle `employee`. La fiche passe `pending` jusqu'à l'acceptation et compte dans la limite.
 - `email` : l'administrateur ne voit pas le lien ; l'adresse est vérifiée à l'acceptation. `link` : partage manuel, adresse non vérifiée. Le mode est audité.
 - Si l'adresse a déjà un compte Jobely, son mot de passe actuel est exigé et n'est jamais remplacé.
@@ -109,7 +115,8 @@ PostgreSQL **18** partout : Railway, développement local et CI. Un ancien volum
 
 | Variable Railway | Rôle |
 |---|---|
-| `INVITATION_URL` | Page ou lien d'application ouvert par l'invité (https). Absente : 503 `invitation_not_configured` |
+| `INVITATION_URL` | `https://<domaine>/invitation/`. Absente : 503 `invitation_not_configured` |
+| `APP_STORE_URL`, `PLAY_STORE_URL` | Fiches des magasins. Absentes : la page dit que l'application n'est pas encore publiée. Android ouvre l'application si elle est installée, sinon Google Play ; iOS ne permet pas de le savoir, la page propose les deux boutons |
 | `BREVO_API_KEY`, `EMAIL_SENDER_ADDRESS` | Envoi par e-mail. Absentes : 503 `email_not_configured`, le partage manuel fonctionne |
 | `EMAIL_SENDER_NAME` | Facultatif, `Jobely` par défaut |
 
@@ -129,6 +136,9 @@ Brevo : l'expéditeur doit être validé, et le blocage des adresses IP inconnue
 ### FedaPay
 - **La clé choisit l'environnement** : `sk_live…` exigée en production, `sk_sandbox…` partout ailleurs. L'API refuse de démarrer sinon : ni argent réel en développement, ni abonnement gratuit en production.
 - **Franc CFA (XOF) uniquement.** Une entreprise de la région `standard` (euros) voit les offres mais ne peut pas encore payer en ligne (`paymentMethods` vide, 503 `payment_not_configured`). À résoudre avant de vendre hors UEMOA.
+- **Frais à la charge de Jobely** (décision du 24/12/2026) : *Business Settings → Preferences → Fees*, décocher chaque moyen de paiement, **dans le bac à sable et en production**. Sinon FedaPay les ajoute au prix payé par le client (4 % constatés avec l'opérateur de test). Lorsque le client paie les frais, `amount` reste le prix de l'offre ; à revérifier une fois les frais décochés.
+- **Carte non disponible** sur la page de paiement de notre compte : seul le mobile money est annoncé.
+- **Solution provisoire** : un autre prestataire est recherché (paiement dans l'application, carte, davantage de pays, renouvellement automatique).
 - **Pas de prélèvement automatique** dans la documentation de FedaPay : chaque échéance se paie à la main, d'où les rappels du lot 4.
 - Seuls le montant, le nom de la formule et une référence sont transmis : aucune donnée personnelle.
 - **Essais** : numéros mobile money `64000001` et `66000001` = paiement réussi, tout autre numéro = échec (opérateur de test `momo_test`). Aucune carte de test n'est documentée.
@@ -170,6 +180,7 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 | POST | `/auth/login` | Connexion (`companyId` si plusieurs entreprises) |
 | POST | `/auth/refresh` | Rotation du refresh token |
 | POST | `/auth/logout` | Révoque la session |
+| POST | `/auth/change-password` | Change le mot de passe (`currentPassword` sauf s'il est provisoire, `newPassword`) et ferme les autres sessions |
 | GET | `/me` | Profil, entreprise, employé, permissions |
 | GET | `/employees` | Collaborateurs du périmètre : `search`, `status`, `limit` (25, max. 100), `cursor` → `{ items, nextCursor }` |
 | POST | `/employees` | Crée une fiche sans compte (`employees.create`) ; limite de la formule contrôlée en base |
@@ -179,7 +190,9 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 | POST | `/employees/:id/restore` | Réintègre, dans la limite de la formule, avec le seul rôle `employee` |
 | POST | `/employees/:id/invitation` | Invite ou renouvelle : `delivery` = `email` (Brevo) ou `link` (lien renvoyé une seule fois) |
 | DELETE | `/employees/:id/invitation` | Annule l'invitation en cours |
-| POST | `/invitations/preview` | Public : entreprise, prénom, `accountExists` pour un jeton |
+| GET | `/invitation/` | Page web ouverte par l'invité |
+| POST | `/invitations/preview` | Public : entreprise, prénom, `accountExists`, `passwordPending`, magasins, pour un jeton |
+| POST | `/invitations/confirm` | Public (page web) : accepte sans ouvrir de session → mot de passe provisoire, ou `password` actuel exigé si le compte existe |
 | POST | `/invitations/accept` | Public : accepte (`password`, `privacyPolicyVersion` lue) et ouvre la session |
 | GET | `/subscription` | État, formule, date payée, changement prévu, usage, demande en attente (`subscriptions.view`) |
 | GET | `/subscription/plans` | Formules publiques et prix de la région ; `prices` vide : sur demande |

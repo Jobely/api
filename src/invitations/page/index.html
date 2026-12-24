@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b1020">
+<title>Invitation Jobely</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header><img src="logo.png" alt="Jobely" width="180" height="46"></header>
+<main>
+  <noscript><section class="card"><h1>JavaScript est désactivé</h1><p>Activez-le dans votre navigateur, puis rechargez cette page.</p></section></noscript>
+
+  <section class="card" id="loading" aria-live="polite"><p class="muted center">Ouverture de votre invitation…</p></section>
+
+  <section class="card" id="failure" hidden>
+    <h1 id="failure-title" tabindex="-1"></h1>
+    <p id="failure-text"></p>
+    <button type="button" class="button" id="retry" hidden>Réessayer</button>
+  </section>
+
+  <section class="card" id="invitation" hidden>
+    <p class="hello" id="hello"></p>
+    <h1 id="title" tabindex="-1"></h1>
+    <p id="intro"></p>
+    <dl><dt>Votre identifiant</dt><dd class="email"></dd></dl>
+    <form id="form" novalidate>
+      <div class="field" id="password-field" hidden>
+        <label for="password">Mot de passe de votre compte Jobely</label>
+        <input id="password" type="password" autocomplete="current-password" maxlength="128">
+      </div>
+      <label class="check"><input type="checkbox" id="read"><span>J'ai lu la politique de confidentialité de Jobely.</span></label>
+      <button type="button" class="link" id="open-policy">Lire la politique de confidentialité</button>
+      <p class="error" id="error" role="alert" hidden></p>
+      <button class="button" id="submit">Accepter l'invitation</button>
+    </form>
+  </section>
+
+  <section class="card" id="done" hidden>
+    <p class="badge">Invitation acceptée</p>
+    <h1 id="done-title" tabindex="-1"></h1>
+    <ol>
+      <li id="step-password">
+        <h2>Notez votre mot de passe provisoire</h2>
+        <div class="secret"><output id="temporary"></output><button type="button" id="copy">Copier</button></div>
+        <p class="muted">Valable jusqu'au <span id="until"></span>. Il est personnel : ne le transmettez à personne. Si vous le perdez, rouvrez le lien de l'invitation pour en obtenir un autre.</p>
+      </li>
+      <li>
+        <h2>Ouvrez l'application Jobely</h2>
+        <p id="app-text"></p>
+        <div id="app-buttons"></div>
+      </li>
+      <li>
+        <h2>Connectez-vous</h2>
+        <p>Identifiant : <strong class="email"></strong></p>
+        <p id="login-text"></p>
+      </li>
+    </ol>
+  </section>
+</main>
+<footer>Vous ne connaissez pas cette entreprise ? Fermez simplement cette page.</footer>
+
+<dialog id="policy" aria-labelledby="policy-title">
+  <h2 id="policy-title"></h2>
+  <div id="policy-body"></div>
+  <button type="button" class="button" id="close-policy">Fermer</button>
+</dialog>
+</body>
+</html>

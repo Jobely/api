@@ -1,11 +1,11 @@
-import { Body, Controller, Delete, Headers, HttpCode, Ip, Param, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Header, Headers, HttpCode, Ip, Param, Post } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Auth } from '../auth/jwt-auth.guard';
 import { RequirePermission } from '../auth/permission.guard';
 import { UuidPipe } from '../common/uuid.pipe';
 import type { RequestContext } from '../database/request-context';
-import { AcceptInvitationDto, InviteEmployeeDto, PreviewInvitationDto } from './dto/invitation.dto';
+import { AcceptInvitationDto, ConfirmInvitationDto, InviteEmployeeDto, PreviewInvitationDto } from './dto/invitation.dto';
 import { InvitationsService } from './invitations.service';
 
 @ApiTags('invitations')
@@ -43,5 +43,13 @@ export class InvitationsController {
   accept(@Body() dto: AcceptInvitationDto, @Ip() ip: string,
     @Headers('user-agent') userAgent?: string, @Headers('x-device-label') deviceLabel?: string) {
     return this.invitations.accept(dto, { ip, userAgent, deviceLabel });
+  }
+
+  @Post('invitations/confirm')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  confirm(@Body() dto: ConfirmInvitationDto) {
+    return this.invitations.confirm(dto);
   }
 }

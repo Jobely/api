@@ -10,7 +10,7 @@ export class MeService {
   /** Profil de session : alimente AppSession côté Flutter (permissions = masquage d'UI uniquement). */
   async getProfile(ctx: RequestContext) {
     return this.db.withContext(ctx, async (trx) => {
-      const user = await trx.selectFrom('platform.user_account').select(['id', 'email', 'locale']).where('id', '=', ctx.userId).executeTakeFirstOrThrow();
+      const user = await trx.selectFrom('platform.user_account').select(['id', 'email', 'locale', 'temporary_password_expires_at']).where('id', '=', ctx.userId).executeTakeFirstOrThrow();
       const company = await trx.selectFrom('platform.company')
         .select(['id', 'legal_name', 'display_name', 'country_code', 'default_currency', 'default_timezone'])
         .where('id', '=', ctx.companyId).executeTakeFirstOrThrow();
@@ -27,6 +27,7 @@ export class MeService {
           id: company.id, legalName: company.legal_name, displayName: company.display_name,
           countryCode: company.country_code, currency: company.default_currency, timezone: company.default_timezone,
         },
+        passwordChangeRequired: user.temporary_password_expires_at !== null, // true : l'app n'affiche que ce changement
         subscriptionActive: access.rows[0].active, // false : l'app n'affiche que l'écran d'abonnement
         membershipId: ctx.membershipId,
         employee: employee
@@ -35,6 +36,6 @@ export class MeService {
         permissions: [...new Set(perms.rows.map((p) => p.permission_code))].sort(),
         permissionGrants: perms.rows.map((p) => ({ code: p.permission_code, scopeType: p.scope_type, scopeId: p.scope_id, scopeRule: p.scope_rule })),
       };
-    }, { allowInactiveSubscription: true });
+    }, { allowInactiveSubscription: true, allowTemporaryPassword: true });
   }
 }

@@ -18,7 +18,9 @@ export interface AppEnv {
   publicApiUrl?: string; // adresse de l'API vue du téléphone (page de paiement de test)
   adminEncryptionKey?: Buffer; // absente : l'espace admin est désactivé (503)
   // Facultatifs : sans eux, l'invitation répond 503 au lieu de simuler un envoi.
-  invitationUrl?: string; // page ou lien d'application ouvert par l'invité
+  invitationUrl?: string; // page web ouverte par l'invité (/invitation/)
+  appStoreUrl?: string; // absentes tant que l'application n'est pas publiée : la page le dit
+  playStoreUrl?: string;
   brevoApiKey?: string;
   brevoApiUrl: string;
   emailSenderAddress?: string;
@@ -36,7 +38,15 @@ function invitationUrl(nodeEnv: string): string | undefined {
   const v = process.env.INVITATION_URL;
   if (!v) return undefined;
   if (!URL.canParse(v)) throw new Error('INVITATION_URL invalide.');
-  if (nodeEnv === 'production' && new URL(v).protocol === 'http:') throw new Error('INVITATION_URL doit être en https.');
+  // Un lien d'application (jobely://) ne s'ouvre pas depuis une messagerie : page web uniquement.
+  const allowed = nodeEnv === 'production' ? ['https:'] : ['https:', 'http:'];
+  if (!allowed.includes(new URL(v).protocol)) throw new Error(`INVITATION_URL doit être une adresse ${allowed.join(' ou ')}//.`);
+  return v;
+}
+
+function storeUrl(name: string): string | undefined {
+  const v = process.env[name]?.trim() || undefined;
+  if (v && !(URL.canParse(v) && new URL(v).protocol === 'https:')) throw new Error(`${name} doit être en https.`);
   return v;
 }
 
@@ -91,6 +101,8 @@ export function loadEnv(): AppEnv {
     adminEncryptionKey: process.env.ADMIN_ENCRYPTION_KEY ? parseEncryptionKey(process.env.ADMIN_ENCRYPTION_KEY, 'ADMIN_ENCRYPTION_KEY') : undefined,
     ...payment(nodeEnv),
     invitationUrl: invitationUrl(nodeEnv),
+    appStoreUrl: storeUrl('APP_STORE_URL'),
+    playStoreUrl: storeUrl('PLAY_STORE_URL'),
     brevoApiKey: process.env.BREVO_API_KEY || undefined,
     brevoApiUrl: process.env.BREVO_API_URL || 'https://api.brevo.com',
     emailSenderAddress: process.env.EMAIL_SENDER_ADDRESS || undefined,

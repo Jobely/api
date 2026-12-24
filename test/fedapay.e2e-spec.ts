@@ -77,6 +77,7 @@ describe('FedaPay', () => {
   };
 
   it('parcours complet : transaction, page hébergée, webhook signé, abonnement actif', async () => {
+    expect((await t.get('/subscription/plans', owner)).body.paymentMethods).toEqual(['mobile_money']); // pas de carte
     const id = await invoice('year');
     const r = await pay(id);
     expect([r.status, r.body.url]).toEqual([200, `https://sandbox-process.fedapay.com/${last().id}`]);

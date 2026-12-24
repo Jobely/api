@@ -12,6 +12,7 @@ export interface UserAccountTable {
   failed_login_count: number;
   locked_until: Date | null;
   last_login_at: Date | null;
+  temporary_password_expires_at: Date | null; // non nul : à changer avant toute autre action
 }
 
 export interface DeviceSessionTable {

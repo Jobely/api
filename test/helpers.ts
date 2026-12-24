@@ -10,7 +10,8 @@ process.env.DATABASE_URL ??= 'postgresql://jobly_api:test-password-0123456789-ab
 process.env.THROTTLE_DISABLED = 'true';
 process.env.PAYMENT_PROVIDER ??= 'test';
 process.env.PUBLIC_API_URL ??= 'http://api.demo.test';
-process.env.INVITATION_URL ??= 'https://app.demo.test/invitation';
+process.env.INVITATION_URL ??= 'https://app.demo.test/invitation/';
+process.env.PLAY_STORE_URL ??= 'https://play.google.com/store/apps/details?id=test.jobely';
 process.env.CONTACT_EMAIL ??= 'contact@demo.test';
 process.env.JWT_ACCESS_SECRET ??= 'e2e-secret-e2e-secret-e2e-secret-0123456789';
 
