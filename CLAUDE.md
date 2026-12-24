@@ -72,7 +72,8 @@ Toute requête métier garde le blocage par défaut de `withContext` ; `allowIna
 
 **Module abonnements** (branche `feature/abonnements`, partie de `feature/employes`), plan validé en 4 lots : 1. espace admin
 (fait) ; 2. choix de formule, factures, accès lié à la date payée (fait) ; 3. paiement (fait : interface commune, prestataire
-de test et **FedaPay**, provisoire : payé avec succès en bac à sable, un autre prestataire est recherché) ; 4. échéances (rappels Brevo J-7, J-3 et la veille, renouvellement en un clic dans l'application, grâce, blocage sans suppression).
+de test et **FedaPay**, provisoire : payé avec succès en bac à sable, un autre prestataire est recherché) ; 4. échéances (fait : rappels Brevo J-7, J-3 et la veille,
+renouvellement en un clic dans l'application, grâce, blocage sans suppression ; e-mails de fin d'essai et de grâce à décider).
 Décisions : formules, limites et prix en base, jamais en dur ; prix et devise **par région** (`billing.price_region`) ; paiement
 mensuel ou annuel ; 7 jours de grâce ; nouveau prix au prochain renouvellement, nouvelle limite immédiate ; passage supérieur
 immédiat avec déduction du temps restant, passage inférieur à l'échéance.
@@ -80,7 +81,7 @@ Offres (24/12/2026), identiques pour tous les pays : Basique 15 €/10, Startup 
 pour le moment. Mentions de facture : à confirmer.
 `billing.paid_period` est la seule source de vérité du payé ; seule `billing.settle_invoice` y écrit, uniquement via
 `billing.record_payment` (rôle `jobly_billing`), après relecture du paiement chez le prestataire. `DbService.withAdmin` est réservé à
-`src/admin`, `DbService.withBilling` à `src/payments`. `PAYMENT_PROVIDER=test` est refusé en production.
+`src/admin`, `DbService.withBilling` à `src/payments`, `DbService.withScheduler` à `src/reminders`. `PAYMENT_PROVIDER=test` est refusé en production.
 FedaPay : XOF et mobile money uniquement (clients en euros non encaissables pour l'instant), frais à la charge de Jobely, pas de prélèvement automatique, clé `sk_live` exigée en
 production et `sk_sandbox` ailleurs.
 Politique de confidentialité servie et versionnée par l'API (brouillon à valider par un juriste) : l'invité doit cocher « J'ai lu ». L'écran web de l'espace admin viendra dans un projet séparé.

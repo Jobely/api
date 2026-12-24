@@ -36,6 +36,7 @@ export class SubscriptionService {
                json_build_object('id', p.id, 'code', p.code, 'name', p.name) as plan,
                s.trial_ends_at as "trialEndsAt", s.cancel_at_period_end as "cancelAtPeriodEnd",
                last.billing_interval as interval, last.ends_at as "paidUntil", last.grace_ends_at as "graceEndsAt",
+               coalesce(billing.renewal_days_left(s.company_id) <= 7, false) as "renewalDue", -- même règle que les rappels
                (select json_build_object('planId', n.id, 'code', n.code, 'name', n.name, 'startsAt', x.starts_at, 'interval', x.i, 'paid', x.paid)
                   from (select last.plan_id as id, last.billing_interval as i, last.starts_at, true as paid where last.starts_at > now()
                         union all

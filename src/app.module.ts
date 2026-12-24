@@ -12,6 +12,7 @@ import { LegalController } from './legal/legal.controller';
 import { InvitationsModule } from './invitations/invitations.module';
 import { MeModule } from './me/me.module';
 import { ReferenceController } from './reference/reference.controller';
+import { RemindersModule } from './reminders/reminders.module';
 import { SubscriptionModule } from './subscription/subscription.module';
 
 @Module({
@@ -31,6 +32,7 @@ import { SubscriptionModule } from './subscription/subscription.module';
     InvitationsModule,
     AdminModule,
     SubscriptionModule,
+    RemindersModule,
   ],
   controllers: [HealthController, LegalController, ReferenceController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
