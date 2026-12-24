@@ -19,6 +19,6 @@ import { JWT_AUDIENCE, JWT_ISSUER, TokenService } from './token.service';
   ],
   controllers: [AuthController],
   providers: [AuthService, TokenService, JwtAuthGuard],
-  exports: [TokenService, JwtAuthGuard],
+  exports: [AuthService, TokenService, JwtAuthGuard],
 })
 export class AuthModule {}

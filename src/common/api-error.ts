@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, HttpException, HttpStatus, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, NotFoundException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 
 /**
  * Erreurs métier : un code stable lisible par l'application mobile
@@ -16,5 +16,13 @@ export const apiError = {
   moduleNotIncluded: () => new ForbiddenException({ code: 'module_not_included', message: 'Module non inclus dans la formule.' }),
   subscriptionRestricted: () => new HttpException({ code: 'subscription_restricted', message: 'Essai terminé ou abonnement inactif.' }, HttpStatus.PAYMENT_REQUIRED),
   employeeNotFound: () => new NotFoundException({ code: 'employee_not_found', message: 'Collaborateur introuvable.' }),
+  employeeLimitReached: () => new ConflictException({ code: 'employee_limit_reached', message: 'Limite de collaborateurs de la formule atteinte.' }),
+  employeeNumberTaken: () => new ConflictException({ code: 'employee_number_taken', message: 'Matricule déjà utilisé.' }),
+  employeeArchived: () => new ConflictException({ code: 'employee_archived', message: 'Collaborateur archivé.' }),
+  alreadyMember: () => new ConflictException({ code: 'already_member', message: 'Cette personne a déjà un compte dans l\'entreprise.' }),
+  invitationInvalid: () => new NotFoundException({ code: 'invitation_invalid', message: 'Invitation invalide, expirée ou annulée.' }),
+  emailDeliveryFailed: () => new BadGatewayException({ code: 'email_delivery_failed', message: 'L\'e-mail n\'a pas pu être envoyé ; l\'invitation est annulée.' }),
+  notConfigured: (code: 'invitation_not_configured' | 'email_not_configured') => new ServiceUnavailableException({ code, message: 'Service non configuré.' }),
+  invalidField: (field: string, rule: string) => new BadRequestException({ code: 'validation_error', message: 'Données invalides.', fields: [{ field, rules: [rule] }] }),
   emailUnavailable: () => new ConflictException({ code: 'email_unavailable', message: 'Adresse indisponible.' }),
 };

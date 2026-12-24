@@ -59,6 +59,21 @@ PostgreSQL **18** partout : Railway, développement local et CI. Un ancien volum
 - Une appartenance ou une entreprise désactivée perd l'accès immédiatement (401 `session_revoked`).
 - Codes ajoutés : `permission_denied` (403), `module_not_included` (403), `subscription_restricted` (402).
 
+## Invitations
+- Le lien vaut 7 jours et sert une fois ; seul le hachage du jeton est stocké. Il est placé dans le fragment (`INVITATION_URL#token=…`) : l'application le lit et le transmet dans le corps de la requête.
+- Une invitation donne **uniquement** le rôle `employee`. La fiche passe `pending` jusqu'à l'acceptation et compte dans la limite.
+- `email` : l'administrateur ne voit pas le lien ; l'adresse est vérifiée à l'acceptation. `link` : partage manuel, adresse non vérifiée. Le mode est audité.
+- Si l'adresse a déjà un compte Jobely, son mot de passe actuel est exigé et n'est jamais remplacé.
+- Échec de Brevo : 502 `email_delivery_failed` et invitation annulée. Plafond : 50 e-mails par entreprise et par 24 h.
+
+| Variable Railway | Rôle |
+|---|---|
+| `INVITATION_URL` | Page ou lien d'application ouvert par l'invité (https). Absente : 503 `invitation_not_configured` |
+| `BREVO_API_KEY`, `EMAIL_SENDER_ADDRESS` | Envoi par e-mail. Absentes : 503 `email_not_configured`, le partage manuel fonctionne |
+| `EMAIL_SENDER_NAME` | Facultatif, `Jobely` par défaut |
+
+Brevo : l'expéditeur doit être validé, et le blocage des adresses IP inconnues désactivé (*Security → Authorized IPs*), car l'adresse sortante de Railway peut changer.
+
 ## Endpoints (tonight)
 | Méthode | Route | Rôle |
 |---|---|---|
@@ -68,7 +83,12 @@ PostgreSQL **18** partout : Railway, développement local et CI. Un ancien volum
 | POST | `/auth/logout` | Révoque la session |
 | GET | `/me` | Profil, entreprise, employé, permissions |
 | GET | `/employees` | Collaborateurs du périmètre : `search`, `status`, `limit` (25, max. 100), `cursor` → `{ items, nextCursor }` |
+| POST | `/employees` | Crée une fiche sans compte (`employees.create`) ; limite de la formule contrôlée en base |
 | GET | `/employees/:id` | Fiche ; hors périmètre : 404 `employee_not_found` (tentative auditée) |
+| POST | `/employees/:id/invitation` | Invite ou renouvelle : `delivery` = `email` (Brevo) ou `link` (lien renvoyé une seule fois) |
+| DELETE | `/employees/:id/invitation` | Annule l'invitation en cours |
+| POST | `/invitations/preview` | Public : entreprise, prénom, `accountExists` pour un jeton |
+| POST | `/invitations/accept` | Public : accepte et ouvre la session |
 | GET | `/health` | Santé + base |
 
 Erreurs : `{ statusCode, code, message }`. Le champ `code` est stable (`invalid_credentials`, `rate_limited`, `email_unavailable`, `session_revoked`, `validation_error`…) et se mappe sur `AppFailureType` côté Flutter ; les textes affichés restent dans les fichiers ARB.

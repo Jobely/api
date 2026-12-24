@@ -68,35 +68,44 @@ export class AuthService implements OnModuleInit {
       return r;
     });
 
-    return this.db.withUser(row.o_user_id, (trx) =>
-      this.issueSession(trx, row.o_user_id, row.o_company_id, row.o_membership_id, dto.displayName, meta),
-    );
+    return this.openSession(row.o_user_id, row.o_company_id, row.o_membership_id, dto.displayName, meta);
+  }
+
+  /** Ouvre une session pour une identité déjà vérifiée (inscription, invitation acceptée). */
+  openSession(userId: string, companyId: string, membershipId: string, companyName: string, meta: ClientMeta): Promise<SessionResponse> {
+    return this.db.withUser(userId, (trx) => this.issueSession(trx, userId, companyId, membershipId, companyName, meta));
   }
 
   // ------------------------------------------------------------------ connexion
-  async login(dto: LoginDto, meta: ClientMeta): Promise<SessionResponse | CompanySelectionResponse> {
+  /** Vérifie e-mail et mot de passe, avec verrouillage après échecs ; renvoie l'identifiant du compte actif. */
+  async verifyCredentials(email: string, password: string): Promise<string> {
     const user = await this.db.withAuthFlow((trx) =>
       trx.selectFrom('platform.user_account')
         .select(['id', 'password_hash', 'status', 'locked_until'])
-        .where('email', '=', dto.email).executeTakeFirst(),
+        .where('email', '=', email).executeTakeFirst(),
     );
 
     if (user?.locked_until && user.locked_until > new Date()) throw apiError.rateLimited();
 
     let valid = false;
     if (user?.password_hash) {
-      valid = await argon2.verify(user.password_hash, dto.password).catch(() => false);
+      valid = await argon2.verify(user.password_hash, password).catch(() => false);
     } else {
-      await argon2.verify(this.dummyHash, dto.password).catch(() => false);
+      await argon2.verify(this.dummyHash, password).catch(() => false);
     }
     if (!user || !valid) {
       if (user) await this.registerFailure(user.id);
       throw apiError.invalidCredentials();
     }
     if (user.status !== 'active') throw apiError.accountNotActive();
+    return user.id;
+  }
 
-    return this.db.withUser(user.id, async (trx) => {
-      const { rows } = await sql<CompanyRow>`select * from platform.list_user_companies(${user.id})`.execute(trx);
+  async login(dto: LoginDto, meta: ClientMeta): Promise<SessionResponse | CompanySelectionResponse> {
+    const userId = await this.verifyCredentials(dto.email, dto.password);
+
+    return this.db.withUser(userId, async (trx) => {
+      const { rows } = await sql<CompanyRow>`select * from platform.list_user_companies(${userId})`.execute(trx);
       if (rows.length === 0) throw apiError.noCompany();
 
       let chosen: CompanyRow | undefined;
@@ -114,8 +123,8 @@ export class AuthService implements OnModuleInit {
 
       await trx.updateTable('platform.user_account')
         .set({ failed_login_count: 0, locked_until: null, last_login_at: new Date() })
-        .where('id', '=', user.id).execute();
-      return this.issueSession(trx, user.id, chosen.company_id, chosen.membership_id, chosen.display_name, meta);
+        .where('id', '=', userId).execute();
+      return this.issueSession(trx, userId, chosen.company_id, chosen.membership_id, chosen.display_name, meta);
     });
   }
 

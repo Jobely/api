@@ -7,6 +7,7 @@ import type { AppEnv } from './config/env';
 import { DatabaseModule } from './database/database.module';
 import { EmployeesModule } from './employees/employees.module';
 import { HealthController } from './health/health.controller';
+import { InvitationsModule } from './invitations/invitations.module';
 import { MeModule } from './me/me.module';
 
 @Module({
@@ -23,6 +24,7 @@ import { MeModule } from './me/me.module';
     AuthModule,
     MeModule,
     EmployeesModule,
+    InvitationsModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

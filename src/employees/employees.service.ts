@@ -2,8 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { sql } from 'kysely';
 import { writeAudit } from '../audit/audit';
 import { apiError } from '../common/api-error';
-import { DbService } from '../database/db.service';
+import { mapPgError } from '../common/pg-error';
+import { DbService, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
+import type { CreateEmployeeDto } from './dto/create-employee.dto';
 import type { EmployeeStatus, ListEmployeesDto } from './dto/list-employees.dto';
 
 export interface EmployeeSummary {
@@ -59,21 +61,41 @@ export class EmployeesService {
     return { items, nextCursor: rows.length > q.limit ? items[items.length - 1].id : null };
   }
 
+  /** Crée une fiche sans compte (« active »). La limite de la formule est contrôlée par la base, sous verrou. */
+  async create(ctx: RequestContext, dto: CreateEmployeeDto, meta: { ip?: string; userAgent?: string }): Promise<EmployeeDetail> {
+    const OUT_OF_SCOPE = Symbol('hors périmètre');
+    try {
+      return await this.db.withContext(ctx, async (trx) => {
+        const { rows } = await sql<{ id: string }>`
+          insert into hr.employee (company_id, first_name, last_name, job_title, work_email, work_phone, employee_number,
+                                   hired_on, establishment_id, primary_department_id, status, created_by_membership_id)
+          values (${ctx.companyId}, ${dto.firstName}, ${dto.lastName}, ${dto.jobTitle ?? null}, ${dto.workEmail ?? null},
+                  ${dto.workPhone ?? null}, ${dto.employeeNumber ?? null}, ${dto.hiredOn ?? null}::date,
+                  ${dto.establishmentId ?? null}::uuid, ${dto.departmentId ?? null}::uuid, 'active', ${ctx.membershipId})
+          returning id`.execute(trx);
+        const { id } = rows[0];
+        // Un droit limité à un département ou un établissement ne permet de créer que dans celui-ci.
+        const scope = await sql<{ ok: boolean }>`select iam.can(${ctx.membershipId}, 'employees.create', ${id}) as ok`.execute(trx);
+        if (!scope.rows[0].ok) throw OUT_OF_SCOPE; // annule la création
+        await writeAudit(trx, ctx, { action: 'employee.created', resourceType: 'employee', resourceId: id, ...meta });
+        const { visible: _visible, ...detail } = (await this.findDetail(trx, ctx, id))!;
+        return detail;
+      });
+    } catch (e) {
+      if (e !== OUT_OF_SCOPE) throw mapPgError(e);
+      await this.db.withContext(ctx, (trx) => writeAudit(trx, ctx, {
+        action: 'access.denied', outcome: 'denied', ...meta, details: { permission: 'employees.create', reason: 'out_of_scope' },
+      }));
+      throw apiError.permissionDenied();
+    }
+  }
+
   /** Fiche d'un collaborateur. Hors périmètre : 404, sans révéler que la fiche existe, mais tentative auditée. */
   async get(ctx: RequestContext, id: string, meta: { ip?: string; userAgent?: string }): Promise<EmployeeDetail> {
     const employee = await this.db.withContext(ctx, async (trx) => {
-      const { rows } = await sql<EmployeeDetail & { visible: boolean }>`
-        select ${summaryColumns}, e.hired_on::text as "hiredOn", e.left_on::text as "leftOn",
-               e.membership_id is not null as "hasAccount",
-               case when s.id is not null then json_build_object('id', s.id, 'name', s.name) end as establishment,
-               case when d.id is not null then json_build_object('id', d.id, 'name', d.name) end as department,
-               iam.can(${ctx.membershipId}, 'employees.view', e.id) as visible
-        from hr.employee e
-        left join platform.establishment s on s.id = e.establishment_id and s.company_id = e.company_id
-        left join org.department d on d.id = e.primary_department_id and d.company_id = e.company_id
-        where e.id = ${id}`.execute(trx);
-      if (!rows[0]) return null;
-      const { visible, ...detail } = rows[0];
+      const row = await this.findDetail(trx, ctx, id);
+      if (!row) return null;
+      const { visible, ...detail } = row;
       if (visible) return detail;
       await writeAudit(trx, ctx, {
         action: 'access.denied', outcome: 'denied', resourceType: 'employee', resourceId: id, ...meta,
@@ -83,5 +105,19 @@ export class EmployeesService {
     });
     if (!employee) throw apiError.employeeNotFound();
     return employee;
+  }
+
+  private async findDetail(trx: Trx, ctx: RequestContext, id: string) {
+    const { rows } = await sql<EmployeeDetail & { visible: boolean }>`
+      select ${summaryColumns}, e.hired_on::text as "hiredOn", e.left_on::text as "leftOn",
+             e.membership_id is not null as "hasAccount",
+             case when s.id is not null then json_build_object('id', s.id, 'name', s.name) end as establishment,
+             case when d.id is not null then json_build_object('id', d.id, 'name', d.name) end as department,
+             iam.can(${ctx.membershipId}, 'employees.view', e.id) as visible
+      from hr.employee e
+      left join platform.establishment s on s.id = e.establishment_id and s.company_id = e.company_id
+      left join org.department d on d.id = e.primary_department_id and d.company_id = e.company_id
+      where e.id = ${id}`.execute(trx);
+    return rows[0];
   }
 }

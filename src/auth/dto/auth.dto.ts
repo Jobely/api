@@ -5,6 +5,9 @@ import { IsEmail, IsOptional, IsString, IsUUID, Matches, MaxLength, MinLength } 
 const trimLower = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toLowerCase() : value);
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
+/** Mêmes règles que RegisterCompanyDto, pour un mot de passe validé hors DTO. */
+export const isStrongPassword = (p: string) => p.length >= 12 && p.length <= 128 && /[A-Z]/.test(p) && /[0-9]/.test(p);
+
 /** Règles alignées sur l'application mobile : 12 caractères min., une majuscule, un chiffre. */
 export class RegisterCompanyDto {
   @ApiProperty() @Transform(trim) @IsString() @MinLength(2) @MaxLength(200) legalName: string;

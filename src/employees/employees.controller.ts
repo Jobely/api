@@ -1,9 +1,10 @@
-import { Controller, Get, Headers, Ip, Param, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Ip, Param, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Auth } from '../auth/jwt-auth.guard';
 import { RequirePermission } from '../auth/permission.guard';
 import { UuidPipe } from '../common/uuid.pipe';
 import type { RequestContext } from '../database/request-context';
+import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { ListEmployeesDto } from './dto/list-employees.dto';
 import { EmployeesService } from './employees.service';
 
@@ -16,6 +17,12 @@ export class EmployeesController {
   @RequirePermission('employees.view')
   list(@Auth() ctx: RequestContext, @Query() query: ListEmployeesDto) {
     return this.employees.list(ctx, query);
+  }
+
+  @Post()
+  @RequirePermission('employees.create')
+  create(@Auth() ctx: RequestContext, @Body() dto: CreateEmployeeDto, @Ip() ip: string, @Headers('user-agent') userAgent?: string) {
+    return this.employees.create(ctx, dto, { ip, userAgent });
   }
 
   @Get(':id')

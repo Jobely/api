@@ -7,6 +7,7 @@ import request from 'supertest';
 
 process.env.DATABASE_URL ??= 'postgresql://jobly_api:test-password-0123456789-abcdef@127.0.0.1:5432/jobly_e2e';
 process.env.THROTTLE_DISABLED = 'true';
+process.env.INVITATION_URL ??= 'https://app.demo.test/invitation';
 process.env.JWT_ACCESS_SECRET ??= 'e2e-secret-e2e-secret-e2e-secret-0123456789';
 
 import { AppModule } from '../src/app.module';
@@ -15,16 +16,30 @@ import { AuthModule } from '../src/auth/auth.module';
 import { TokenService } from '../src/auth/token.service';
 import { loadEnv } from '../src/config/env';
 import { DbService } from '../src/database/db.service';
+import { EmailMessage, EmailSender } from '../src/email/email-sender';
 import type { RequestContext } from '../src/database/request-context';
 
 export const PASSWORD = 'Motdepasse-Solide-2026';
 export const uniq = () => `${Date.now()}${Math.floor(Math.random() * 1e6)}`;
 
+/** Faux prestataire : aucun e-mail réel n'est envoyé par les tests. */
+export class FakeMailer extends EmailSender {
+  configured = true;
+  fail = false;
+  sent: EmailMessage[] = [];
+  async send(m: EmailMessage) {
+    if (this.fail) throw new Error('panne simulée');
+    this.sent.push(m);
+  }
+}
+
 export interface Session { token: string; ctx: RequestContext }
 
 /** Application de test complète ; `controllers` permet d'ajouter des routes factices. */
 export async function createTestApp(controllers: Type[] = []) {
-  const mod = await Test.createTestingModule({ imports: [AppModule, AuthModule], controllers }).compile();
+  const mailer = new FakeMailer();
+  const mod = await Test.createTestingModule({ imports: [AppModule, AuthModule], controllers })
+    .overrideProvider(EmailSender).useValue(mailer).compile();
   const app = mod.createNestApplication<NestExpressApplication>();
   configureApp(app, loadEnv());
   await app.init();
@@ -34,8 +49,11 @@ export async function createTestApp(controllers: Type[] = []) {
   const session = (token: string): Session => ({ token, ctx: tokens.verifyAccess(token) });
 
   return {
-    app, http, db,
+    app, http, db, mailer, session,
     get: (path: string, s: Session) => http.get(path).set('Authorization', `Bearer ${s.token}`),
+
+    post: (path: string, s: Session, body: object = {}) => http.post(path).set('Authorization', `Bearer ${s.token}`).send(body),
+    del: (path: string, s: Session) => http.delete(path).set('Authorization', `Bearer ${s.token}`),
 
     async registerCompany(): Promise<Session> {
       const r = await http.post('/auth/register-company').send({
