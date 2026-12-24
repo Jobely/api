@@ -26,7 +26,9 @@ export const apiError = {
   alreadyMember: () => new ConflictException({ code: 'already_member', message: 'Cette personne a déjà un compte dans l\'entreprise.' }),
   invitationInvalid: () => new NotFoundException({ code: 'invitation_invalid', message: 'Invitation invalide, expirée ou annulée.' }),
   emailDeliveryFailed: () => new BadGatewayException({ code: 'email_delivery_failed', message: 'L\'e-mail n\'a pas pu être envoyé ; l\'invitation est annulée.' }),
-  notConfigured: (code: 'invitation_not_configured' | 'email_not_configured') => new ServiceUnavailableException({ code, message: 'Service non configuré.' }),
+  notConfigured: (code: 'invitation_not_configured' | 'email_not_configured' | 'admin_not_configured') => new ServiceUnavailableException({ code, message: 'Service non configuré.' }),
+  resourceNotFound: () => new NotFoundException({ code: 'not_found', message: 'Élément introuvable.' }),
+  conflict: (code: string, message: string) => new ConflictException({ code, message }),
   invalidField: (field: string, rule: string) => new BadRequestException({ code: 'validation_error', message: 'Données invalides.', fields: [{ field, rules: [rule] }] }),
   emailUnavailable: () => new ConflictException({ code: 'email_unavailable', message: 'Adresse indisponible.' }),
 };

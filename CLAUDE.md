@@ -69,11 +69,18 @@ Décisions : une invitation donne uniquement le rôle `employee` et compte dans 
 transactionnel) avec partage manuel du lien possible ; fin d'essai sans abonnement actif = toutes les actions bloquées.
 Toute requête métier garde le blocage par défaut de `withContext` ; `allowInactiveSubscription` reste exceptionnel.
 
+**Module abonnements** (branche `feature/abonnements`, partie de `feature/employes`), plan validé en 4 lots : 1. espace admin
+(fait) ; 2. choix de formule, factures, accès lié à la date payée ; 3. paiement (interface commune, prestataire à confirmer :
+FedaPay recommandé) ; 4. échéances (rappels Brevo J-7, J-3, J0, grâce, blocage sans suppression).
+Décisions : formules, limites et prix en base, jamais en dur ; prix et devise **par région** (`billing.price_region`) ; paiement
+mensuel ou annuel ; 7 jours de grâce ; nouveau prix au prochain renouvellement, nouvelle limite immédiate ; passage supérieur
+immédiat avec déduction du temps restant, passage inférieur à l'échéance. TVA et mentions de facture : à confirmer.
+`DbService.withAdmin` est réservé à `src/admin`. L'écran web de l'espace admin viendra dans un projet séparé.
+
 ## À faire ensuite (ordre convenu)
 1. ~~Valider le déploiement Railway et relier `Jobely/api`~~ : fait.
-2. Module **employés** : invitations avec contrôle de la limite de la formule, liste et fiche, garde de permissions
-   serveur réutilisable (décorateur + `iam.effective_permissions`).
-3. Pointage (heures), puis congés, puis paie, puis abonnements/paiements.
+2. ~~Module **employés**~~ : fait, à fusionner avec les abonnements (sinon une entreprise bloquée ne peut pas s'abonner).
+3. **Abonnements/paiements** (en cours), puis pointage (heures), puis congés, puis paie.
 4. Brancher l'app Flutter sur les endpoints d'authentification (codes d'erreur stables : `invalid_credentials`,
    `rate_limited`, `email_unavailable`, `session_revoked`, `validation_error`… à mapper sur `AppFailureType`).
 

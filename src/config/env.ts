@@ -1,3 +1,5 @@
+import { parseEncryptionKey } from '../common/secret-box';
+
 /** Configuration validée au démarrage : l'API refuse de démarrer si elle est incomplète. */
 export interface AppEnv {
   nodeEnv: string;
@@ -11,6 +13,7 @@ export interface AppEnv {
   swaggerEnabled: boolean;
   corsOrigins: string[];
   throttleDisabled: boolean; // tests uniquement
+  adminEncryptionKey?: Buffer; // absente : l'espace admin est désactivé (503)
   // Facultatifs : sans eux, l'invitation répond 503 au lieu de simuler un envoi.
   invitationUrl?: string; // page ou lien d'application ouvert par l'invité
   brevoApiKey?: string;
@@ -50,6 +53,7 @@ export function loadEnv(): AppEnv {
     refreshTokenTtlDays: Number(process.env.REFRESH_TOKEN_TTL_DAYS ?? 30),
     swaggerEnabled: (process.env.SWAGGER_ENABLED ?? (nodeEnv === 'production' ? 'false' : 'true')) === 'true',
     throttleDisabled: nodeEnv !== 'production' && process.env.THROTTLE_DISABLED === 'true',
+    adminEncryptionKey: process.env.ADMIN_ENCRYPTION_KEY ? parseEncryptionKey(process.env.ADMIN_ENCRYPTION_KEY, 'ADMIN_ENCRYPTION_KEY') : undefined,
     invitationUrl: invitationUrl(nodeEnv),
     brevoApiKey: process.env.BREVO_API_KEY || undefined,
     brevoApiUrl: process.env.BREVO_API_URL || 'https://api.brevo.com',

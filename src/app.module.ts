@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { AdminModule } from './admin/admin.module';
 import { AuthModule } from './auth/auth.module';
 import { APP_ENV, ConfigModule } from './config/config.module';
 import type { AppEnv } from './config/env';
@@ -25,6 +26,7 @@ import { MeModule } from './me/me.module';
     MeModule,
     EmployeesModule,
     InvitationsModule,
+    AdminModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

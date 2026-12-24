@@ -24,9 +24,9 @@ docker compose up -d db
 createdb / psql : CREATE DATABASE jobly_e2e;
 export MIGRATION_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/jobly_e2e \
        JOBLY_API_DB_PASSWORD=test-password-0123456789-abcdef
-pnpm migrate && pnpm test
+pnpm build && pnpm migrate && pnpm test   # build : la commande create-admin testée utilise dist/
 ```
-Les tests e2e couvrent : permissions, blocage par abonnement, inscription, login, verrouillage, rotation/réutilisation du refresh, logout, validation, isolation entre entreprises.
+Les tests e2e couvrent : espace admin (accès, étanchéité, formules, régions, prix), permissions, blocage par abonnement, inscription, login, verrouillage, rotation/réutilisation du refresh, logout, validation, isolation entre entreprises.
 
 ## Déploiement Railway
 1. Pousser ce dépôt sur GitHub (`Jobely/api`).
@@ -80,10 +80,24 @@ PostgreSQL **18** partout : Railway, développement local et CI. Un ancien volum
 
 Brevo : l'expéditeur doit être validé, et le blocage des adresses IP inconnues désactivé (*Security → Authorized IPs*), car l'adresse sortante de Railway peut changer.
 
-## Endpoints (tonight)
+## Espace admin (plateforme)
+Réservé à l'équipe Jobely, sans lien avec les comptes clients : formules, limites, modules, régions, prix, durée d'essai et délai de grâce y sont des **données**, modifiables sans déploiement.
+- **Accès** : mot de passe Argon2id **et** code TOTP à usage unique ; session de 8 h, révocable, vérifiée à chaque requête ; verrouillage de 15 min après 5 échecs. Un jeton client n'ouvre aucune route `/admin`, et inversement.
+- **Base** : `DbService.withAdmin` bascule sur `jobly_platform_admin`, qui n'a aucun accès aux données RH et ne peut pas créer d'administrateur. Chaque modification est auditée (événement sans entreprise).
+- **Créer un administrateur** : dans le conteneur de l'API (`railway ssh -s api -e production`), lancer `node scripts/create-admin.js <e-mail>`. La commande demande un mot de passe (14 caractères minimum) puis le code affiché par l'application d'authentification ; rien n'est enregistré si le code est faux. `--reset` remplace les accès, `--disable` les coupe.
+- **`ADMIN_ENCRYPTION_KEY`** (`openssl rand -base64 32`) chiffre les secrets TOTP. Absente : 503 `admin_not_configured`. Perdue ou changée : refaire `--reset` pour chaque administrateur.
+
+**Régions et prix**
+- Une région = une devise et une liste de pays ; un pays appartient à une seule région. Livrée : `uemoa` (XOF, 8 pays). La devise d'une région ne change pas : créer une autre région.
+- Un prix dépend de la formule, de la région et de la période (`month`, `year`). Les montants sont des chaînes (`"5000"`, `"19.90"`), contrôlées selon les décimales de la devise. Changer un prix conserve l'ancien, désactivé.
+- `defaultRegionId` : région des pays non répertoriés ; `null` = abonnement indisponible dans ces pays.
+- Une limite modifiée s'applique immédiatement à tous les abonnés ; la baisser ne supprime personne, seuls les ajouts sont bloqués. `null` = illimité.
+- **Aucun prix n'est livré** : les montants sont à saisir dans l'espace admin.
+
+## Endpoints
 | Méthode | Route | Rôle |
 |---|---|---|
-| POST | `/auth/register-company` | Crée entreprise + propriétaire + essai 14 j ; renvoie la session |
+| POST | `/auth/register-company` | Crée entreprise + propriétaire + essai (durée et formule réglées dans l'espace admin) ; renvoie la session |
 | POST | `/auth/login` | Connexion (`companyId` si plusieurs entreprises) |
 | POST | `/auth/refresh` | Rotation du refresh token |
 | POST | `/auth/logout` | Révoque la session |
@@ -98,6 +112,13 @@ Brevo : l'expéditeur doit être validé, et le blocage des adresses IP inconnue
 | DELETE | `/employees/:id/invitation` | Annule l'invitation en cours |
 | POST | `/invitations/preview` | Public : entreprise, prénom, `accountExists` pour un jeton |
 | POST | `/invitations/accept` | Public : accepte et ouvre la session |
+| POST | `/admin/auth/login`, `/admin/auth/logout` | Connexion admin (`email`, `password`, `code`) |
+| GET | `/admin/plans`, `/entitlements`, `/currencies`, `/regions`, `/settings` | Catalogue complet (préfixe `/admin`) |
+| POST, PATCH | `/admin/plans`, `/admin/plans/:id` | Crée ou modifie une formule |
+| PUT, DELETE | `/admin/plans/:id/entitlements/:key` | Fixe une limite ou un module ; revient à la valeur par défaut |
+| PUT, DELETE | `/admin/plans/:id/prices`, `/admin/plans/:id/prices/:priceId` | Fixe ou retire un prix par région et période |
+| POST, PATCH | `/admin/regions`, `/admin/regions/:id` | Crée ou modifie une région |
+| PATCH | `/admin/settings` | Formule et durée d'essai, délai de grâce, région par défaut |
 | GET | `/health` | Santé + base |
 
 Erreurs : `{ statusCode, code, message }`. Le champ `code` est stable (`invalid_credentials`, `rate_limited`, `email_unavailable`, `session_revoked`, `validation_error`…) et se mappe sur `AppFailureType` côté Flutter ; les textes affichés restent dans les fichiers ARB.

@@ -74,6 +74,17 @@ export class DbService implements OnModuleDestroy {
     });
   }
 
+  /**
+   * Administration de la plateforme : bascule, pour cette transaction seulement, sur jobly_platform_admin.
+   * Ce rôle voit le catalogue commercial et les comptes admin, mais aucune donnée RH. Réservé à src/admin.
+   */
+  withAdmin<T>(fn: (trx: Trx) => Promise<T>): Promise<T> {
+    return this.kysely.transaction().execute(async (trx) => {
+      await sql`set local role jobly_platform_admin`.execute(trx);
+      return fn(trx);
+    });
+  }
+
   async ping(): Promise<void> {
     await sql`select 1`.execute(this.kysely);
   }

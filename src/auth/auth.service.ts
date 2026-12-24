@@ -55,9 +55,11 @@ export class AuthService implements OnModuleInit {
       if (existing) throw apiError.emailUnavailable();
 
       const res = await sql<{ o_company_id: string; o_user_id: string; o_membership_id: string }>`
-        select * from platform.provision_company(
+        select o.* from billing.settings s join billing.plan p on p.id = s.trial_plan_id,
+        lateral platform.provision_company(
           ${dto.legalName}, ${dto.displayName}, ${dto.countryCode}, ${dto.currency},
-          ${dto.timezone}, ${dto.email}, ${hash}, ${dto.ownerFirstName}, ${dto.ownerLastName})`.execute(trx);
+          ${dto.timezone}, ${dto.email}, ${hash}, ${dto.ownerFirstName}, ${dto.ownerLastName},
+          p.code, s.trial_days) o`.execute(trx);
       const r = res.rows[0];
       // provision_company remet app.auth_flow à « off » en sortant : on le réactive pour la vérification.
       await sql`select set_config('app.auth_flow', 'on', true)`.execute(trx);
