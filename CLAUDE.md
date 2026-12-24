@@ -59,10 +59,11 @@ Fait et testé en local (11 tests e2e verts, chemin de production vérifié hors
 
 **Déployé sur Railway** (service `api`, PostgreSQL 18) : build Docker, migrations de pré-déploiement et `/health` vérifiés.
 Railway ignore `railway.json` pour ce service : pré-déploiement et healthcheck sont réglés sur le service (voir README).
-Déploiement manuel : `railway up -s api -e production` (toujours préciser `-s api`).
+Déploiement automatique : tout push sur `main` part en production (migrations comprises) après une CI verte.
+Déploiement manuel de secours : `railway up -s api -e production` (toujours préciser `-s api`).
 
 ## À faire ensuite (ordre convenu)
-1. ~~Valider le déploiement Railway~~ : fait. Reste à relier `Jobely/api` (GitHub) au service `api`.
+1. ~~Valider le déploiement Railway et relier `Jobely/api`~~ : fait.
 2. Module **employés** : invitations avec contrôle de la limite de la formule, liste et fiche, garde de permissions
    serveur réutilisable (décorateur + `iam.effective_permissions`).
 3. Pointage (heures), puis congés, puis paie, puis abonnements/paiements.

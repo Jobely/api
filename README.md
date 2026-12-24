@@ -46,7 +46,8 @@ Les tests e2e (11) couvrent : inscription, login, verrouillage, rotation/réutil
    Puis *Settings → Networking → Generate Domain*.
 5. Vérifier : `curl https://<domaine>/health` → `{"status":"ok"}`.
 
-Déploiement manuel depuis ce dossier : `railway up -s api -e production` (toujours préciser `-s api`).
+**Déploiement automatique** : chaque push sur `main` part en production, migrations comprises, une fois la CI verte (option *Wait for CI*). L'application GitHub de Railway doit garder l'accès à `Jobely/api`.
+Déploiement manuel de secours, depuis ce dossier : `railway up -s api -e production` (toujours préciser `-s api`).
 PostgreSQL **18** partout : Railway, développement local et CI. Un ancien volume local créé en 17 n'est pas lisible en 18 : exporter ses données avant de le recréer.
 
 `MIGRATION_DATABASE_URL` (propriétaire) est retirée de l'environnement du processus API par le `CMD` du `Dockerfile` ; seul le pré-déploiement l'utilise. Ne pas définir de *Custom Start Command* sur Railway : elle contournerait ce retrait. La variable reste définie sur le service Railway ; l'isolation complète demanderait un service de migration séparé.
