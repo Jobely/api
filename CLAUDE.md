@@ -73,7 +73,8 @@ Toute requête métier garde le blocage par défaut de `withContext` ; `allowIna
 **Module abonnements** (branche `feature/abonnements`, partie de `feature/employes`), plan validé en 4 lots : 1. espace admin
 (fait) ; 2. choix de formule, factures, accès lié à la date payée (fait) ; 3. paiement (fait : interface commune, prestataire
 de test et **FedaPay**, provisoire : payé avec succès en bac à sable, un autre prestataire est recherché) ; 4. échéances (fait : rappels Brevo J-7, J-3 et la veille,
-renouvellement en un clic dans l'application, grâce, blocage sans suppression ; e-mails de fin d'essai et de grâce à décider).
+renouvellement en un clic dans l'application, grâce, blocage sans suppression ; e-mails aussi 3 jours avant et la veille de la fin d'essai,
+au début de la grâce et la veille du blocage).
 Décisions : formules, limites et prix en base, jamais en dur ; prix et devise **par région** (`billing.price_region`) ; paiement
 mensuel ou annuel ; 7 jours de grâce ; nouveau prix au prochain renouvellement, nouvelle limite immédiate ; passage supérieur
 immédiat avec déduction du temps restant, passage inférieur à l'échéance.
@@ -89,7 +90,7 @@ Politique de confidentialité servie et versionnée par l'API (brouillon à vali
 ## À faire ensuite (ordre convenu)
 1. ~~Valider le déploiement Railway et relier `Jobely/api`~~ : fait.
 2. ~~Module **employés**~~ : fait, à fusionner avec les abonnements (sinon une entreprise bloquée ne peut pas s'abonner).
-3. **Abonnements/paiements** (en cours), puis pointage (heures), puis congés, puis paie.
+3. **Abonnements/paiements** (4 lots faits ; prestataire définitif à choisir), puis pointage (heures), puis congés, puis paie.
 4. App Flutter (branche `feature/api` de `Jobely/mobile`) : inscription, connexion, abonnement, paiement et invitations reliés ;
    chaque nouveau module d'API est à y relier (codes d'erreur stables : `invalid_credentials`,
    `rate_limited`, `email_unavailable`, `session_revoked`, `validation_error`… à mapper sur `AppFailureType`).

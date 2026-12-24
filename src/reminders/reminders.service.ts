@@ -4,13 +4,13 @@ import { APP_ENV } from '../config/config.module';
 import type { AppEnv } from '../config/env';
 import { DbService } from '../database/db.service';
 import { EmailSender } from '../email/email-sender';
-import { RenewalReminder, renewalEmail } from './renewal-email';
+import { Reminder, reminderEmail } from './reminder-email';
 
 const EVERY_MS = 15 * 60_000;
 const BATCH = 20; // 20 envois de 10 s au plus : bien en dessous des 30 minutes de réservation
 
 /**
- * Rappels d'échéance (J-7, J-3, la veille). La base décide qui relancer et réserve chaque envoi : la tâche peut
+ * Rappels d'abonnement : fin d'essai, échéance, retard de paiement. La base décide qui relancer et réserve chaque envoi : la tâche peut
  * tourner sur plusieurs instances ou redémarrer sans doublon.
  */
 @Injectable()
@@ -26,7 +26,7 @@ export class RemindersService implements OnApplicationBootstrap, OnModuleDestroy
   onApplicationBootstrap(): void {
     if (this.env.nodeEnv === 'test') return; // les tests appellent run() eux-mêmes
     if (!this.email.configured) {
-      this.logger.warn('Rappels d\'échéance désactivés : Brevo n\'est pas configuré.');
+      this.logger.warn('Rappels d\'abonnement désactivés : Brevo n\'est pas configuré.');
       return;
     }
     this.timer = setInterval(() => void this.tick(), EVERY_MS);
@@ -42,9 +42,9 @@ export class RemindersService implements OnApplicationBootstrap, OnModuleDestroy
     this.running = true;
     try {
       const { sent, failed } = await this.run();
-      if (sent || failed) this.logger.log(`Rappels d'échéance : ${sent} envoyé(s), ${failed} en échec.`);
+      if (sent || failed) this.logger.log(`Rappels d'abonnement : ${sent} envoyé(s), ${failed} en échec.`);
     } catch (e) {
-      this.logger.error(`Rappels d'échéance interrompus (${(e as Error).name})`);
+      this.logger.error(`Rappels d'abonnement interrompus (${(e as Error).name})`);
     } finally {
       this.running = false;
     }
@@ -55,13 +55,13 @@ export class RemindersService implements OnApplicationBootstrap, OnModuleDestroy
     const total = { sent: 0, failed: 0 };
     if (!this.email.configured) return total; // rien n'est réservé : le palier reste à envoyer
     for (;;) {
-      const batch = await this.db.withScheduler((trx) => sql<RenewalReminder & { id: string; email: string }>`
-        select o_id as id, o_email as email, o_first_name as "firstName", o_company_name as "companyName", o_plan_name as "planName",
+      const batch = await this.db.withScheduler((trx) => sql<Reminder & { id: string; email: string }>`
+        select o_id as id, o_kind as kind, o_email as email, o_first_name as "firstName", o_company_name as "companyName", o_plan_name as "planName",
                o_ends_at as "endsAt", o_grace_ends_at as "graceEndsAt", o_timezone as timezone, o_days_left as "daysLeft"
-        from billing.claim_renewal_reminders(${BATCH})`.execute(trx));
+        from billing.claim_reminders(${BATCH})`.execute(trx));
       for (const r of batch.rows) {
         try {
-          await this.email.send({ to: { email: r.email, name: r.firstName ?? undefined }, ...renewalEmail(r) });
+          await this.email.send({ to: { email: r.email, name: r.firstName ?? undefined }, ...reminderEmail(r) });
         } catch {
           total.failed++; // détail déjà journalisé par EmailSender, sans adresse
           continue;

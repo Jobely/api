@@ -38,7 +38,7 @@ Une ligne par valeur : `NOM=valeur`, sans espace autour de `=`, sans guillemets,
 | `CONTACT_EMAIL` | conseillé | Adresse affichée dans « Contacter l'équipe Jobely » |
 | `PUBLIC_API_URL` | avec `test` | `http://10.0.2.2:3000` (émulateur Android) |
 | `ADMIN_ENCRYPTION_KEY` | facultatif | `openssl rand -base64 32` : active l'espace admin |
-| `BREVO_API_KEY`, `EMAIL_SENDER_ADDRESS` | facultatif | Compte Brevo : invitations par e-mail (sinon, lien à partager) et rappels d'échéance |
+| `BREVO_API_KEY`, `EMAIL_SENDER_ADDRESS` | facultatif | Compte Brevo : invitations par e-mail (sinon, lien à partager) et rappels d'abonnement |
 | `INVITATION_URL` | conseillé | `http://<adresse Wi-Fi de l'ordinateur>:3000/invitation/` (adresse : `ipconfig getifaddr en0`) : s'ouvre sur tout appareil du même Wi-Fi. Elle change avec le réseau : la corriger, relancer `up`, puis inviter de nouveau |
 
 Les migrations tournent en **transaction** (le seed des rôles utilise une table temporaire).
@@ -95,11 +95,19 @@ PostgreSQL **18** partout : Railway, développement local et CI. Un ancien volum
 - **Factures** : figées à la création ; demande valable 24 h ; numéro consécutif `JBL-AAAA-NNNNNN` attribué au règlement. **Pas de TVA** pour le moment (décision du 24/12/2026) ; pas de PDF tant que les mentions légales ne sont pas confirmées par le comptable.
 - Codes (409) : `no_active_subscription`, `subscription_suspended`, `already_renewed`, `already_on_plan`, `plan_unavailable`, `region_unavailable`, `price_unavailable`.
 
-### Rappels d'échéance
-- E-mail **7 jours avant, 3 jours avant et la veille** (`src/reminders`), à chaque membre actif ayant `subscriptions.manage`. Rien si la période suivante est déjà payée, si la résiliation est demandée ou si l'entreprise est suspendue. Rien non plus pour la fin d'essai ni pendant la grâce : à décider.
+### Rappels d'abonnement
+E-mails envoyés par `src/reminders` à chaque membre actif ayant `subscriptions.manage` :
+
+| Rappel | Quand |
+|---|---|
+| Échéance (`renewal`) | 7 jours avant, 3 jours avant et la veille |
+| Fin d'essai (`trial`) | 3 jours avant et la veille ; rappelé de nouveau si l'essai est prolongé |
+| Retard de paiement (`grace`) | au début du délai de grâce et la veille du blocage |
+
+- Rien si la période suivante est déjà payée, si la résiliation est demandée ou si l'entreprise est suspendue.
 - **Une seule règle** : `billing.renewal_days_left()` compte les jours calendaires dans le fuseau de l'entreprise. Les e-mails et le champ `renewalDue` de `GET /subscription` (bandeau « Renouveler » de l'application) s'en servent tous les deux.
 - **Tâche interne à l'API**, toutes les 15 minutes, envois entre 8 h et 20 h heure de l'entreprise. Aucun service Railway à ajouter, mais l'API doit rester allumée (ne pas activer la mise en veille *Serverless*).
-- **Sans doublon** : `billing.renewal_reminder` réserve chaque envoi (personne, échéance, palier) avant l'appel à Brevo, même avec plusieurs instances. Échec : nouvel essai après 30 minutes, 5 au plus. Un palier manqué est rattrapé avant le suivant. Seul cas de doublon possible : l'API s'arrête entre l'accord de Brevo et son enregistrement.
+- **Sans doublon** : `billing.reminder` réserve chaque envoi (personne, échéance ou essai, palier) avant l'appel à Brevo, même avec plusieurs instances. Échec : nouvel essai après 30 minutes, 5 au plus. Un palier manqué est rattrapé avant le suivant. Seul cas de doublon possible : l'API s'arrête entre l'accord de Brevo et son enregistrement.
 - **Droits** : le rôle `jobly_scheduler` (`DbService.withScheduler`, réservé à `src/reminders`) n'exécute que deux fonctions et ne lit aucune table. Les requêtes des utilisateurs ne peuvent pas les appeler.
 - L'e-mail ne contient ni lien ni montant : une messagerie n'ouvre pas l'application, et le prix du jour s'affiche sur le bouton.
 - `BREVO_API_KEY` ou `EMAIL_SENDER_ADDRESS` absente : rappels désactivés, signalé au démarrage dans les journaux.
@@ -148,7 +156,7 @@ Brevo : l'expéditeur doit être validé, et le blocage des adresses IP inconnue
 - **Frais à la charge de Jobely** (décision du 24/12/2026) : *Business Settings → Preferences → Fees*, décocher chaque moyen de paiement, **dans le bac à sable et en production**. Sinon FedaPay les ajoute au prix payé par le client (4 % constatés avec l'opérateur de test). Lorsque le client paie les frais, `amount` reste le prix de l'offre ; à revérifier une fois les frais décochés.
 - **Carte non disponible** sur la page de paiement de notre compte : seul le mobile money est annoncé.
 - **Solution provisoire** : un autre prestataire est recherché (paiement dans l'application, carte, davantage de pays, renouvellement automatique).
-- **Pas de prélèvement automatique** dans la documentation de FedaPay : chaque échéance se paie à la main, d'où les *Rappels d'échéance*.
+- **Pas de prélèvement automatique** dans la documentation de FedaPay : chaque échéance se paie à la main, d'où les *Rappels d'abonnement*.
 - Seuls le montant, le nom de la formule et une référence sont transmis : aucune donnée personnelle.
 - **Essais** : numéros mobile money `64000001` et `66000001` = paiement réussi, tout autre numéro = échec (opérateur de test `momo_test`). Aucune carte de test n'est documentée.
 - **Webhook (production)** : tableau de bord FedaPay, *Webhooks*, adresse `https://<domaine>/payments/webhooks/fedapay`, événements `transaction.*` ; copier son secret dans `FEDAPAY_WEBHOOK_SECRET`. En local, FedaPay ne peut pas joindre l'API : `POST …/refresh`, appelé par l'application pendant l'attente, suffit.
