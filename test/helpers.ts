@@ -47,7 +47,7 @@ export async function createTestApp(controllers: Type[] = []) {
     },
 
     /** Ajoute un membre actif avec un rôle système, puis le connecte. */
-    async addMember(owner: Session, roleCode: string): Promise<Session & { employeeId: string }> {
+    async addMember(owner: Session, roleCode: string, scope: { type: string; id: string | null } = { type: 'company', id: null }): Promise<Session & { employeeId: string }> {
       const email = `membre${uniq()}@demo.test`;
       const hash = await argon2.hash(PASSWORD, { type: argon2.argon2id });
       const user = await db.withAuthFlow((trx) => sql<{ id: string }>`
@@ -56,8 +56,8 @@ export async function createTestApp(controllers: Type[] = []) {
         const m = await sql<{ id: string }>`
           insert into platform.membership (company_id, user_id, status, activated_at)
           values (${owner.ctx.companyId}, ${user.rows[0].id}, 'active', now()) returning id`.execute(trx);
-        await sql`insert into iam.role_assignment (company_id, membership_id, role_id)
-          select ${owner.ctx.companyId}, ${m.rows[0].id}, id from iam.role where is_system and code = ${roleCode}`.execute(trx);
+        await sql`insert into iam.role_assignment (company_id, membership_id, role_id, scope_type, scope_id)
+          select ${owner.ctx.companyId}, ${m.rows[0].id}, id, ${scope.type}, ${scope.id}::uuid from iam.role where is_system and code = ${roleCode}`.execute(trx);
         const e = await sql<{ id: string }>`
           insert into hr.employee (company_id, membership_id, first_name, last_name, work_email, status)
           values (${owner.ctx.companyId}, ${m.rows[0].id}, 'Kossi', 'Mensah', ${email}, 'active') returning id`.execute(trx);
@@ -66,6 +66,25 @@ export async function createTestApp(controllers: Type[] = []) {
       const login = await http.post('/auth/login').send({ email, password: PASSWORD });
       expect(login.status).toBe(200);
       return { ...session(login.body.accessToken), employeeId };
+    },
+
+    /** Crée une fiche sans compte. */
+    async addEmployee(owner: Session, e: {
+      firstName?: string; lastName?: string; status?: string; email?: string; number?: string; hiredOn?: string; departmentId?: string;
+    } = {}): Promise<string> {
+      const status = e.status ?? 'active';
+      const r = await db.withContext(owner.ctx, (trx) => sql<{ id: string }>`
+        insert into hr.employee (company_id, first_name, last_name, status, archived_at, work_email, employee_number, hired_on, primary_department_id)
+        values (${owner.ctx.companyId}, ${e.firstName ?? 'Afi'}, ${e.lastName ?? 'Lawson'}, ${status},
+                ${status === 'archived' ? new Date() : null}, ${e.email ?? null}, ${e.number ?? null}, ${e.hiredOn ?? null}::date,
+                ${e.departmentId ?? null}::uuid) returning id`.execute(trx));
+      return r.rows[0].id;
+    },
+
+    async addDepartment(owner: Session, name: string): Promise<string> {
+      const r = await db.withContext(owner.ctx, (trx) => sql<{ id: string }>`
+        insert into org.department (company_id, name) values (${owner.ctx.companyId}, ${name}) returning id`.execute(trx));
+      return r.rows[0].id;
     },
 
     setSubscription: (owner: Session, status: string, trialEndsAt: Date | null = null, graceEndsAt: Date | null = null) =>

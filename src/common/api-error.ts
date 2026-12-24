@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, HttpException, HttpStatus, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, HttpException, HttpStatus, NotFoundException, UnauthorizedException } from '@nestjs/common';
 
 /**
  * Erreurs métier : un code stable lisible par l'application mobile
@@ -15,5 +15,6 @@ export const apiError = {
   permissionDenied: () => new ForbiddenException({ code: 'permission_denied', message: 'Action non autorisée.' }),
   moduleNotIncluded: () => new ForbiddenException({ code: 'module_not_included', message: 'Module non inclus dans la formule.' }),
   subscriptionRestricted: () => new HttpException({ code: 'subscription_restricted', message: 'Essai terminé ou abonnement inactif.' }, HttpStatus.PAYMENT_REQUIRED),
+  employeeNotFound: () => new NotFoundException({ code: 'employee_not_found', message: 'Collaborateur introuvable.' }),
   emailUnavailable: () => new ConflictException({ code: 'email_unavailable', message: 'Adresse indisponible.' }),
 };

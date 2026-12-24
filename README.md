@@ -67,6 +67,8 @@ PostgreSQL **18** partout : Railway, développement local et CI. Un ancien volum
 | POST | `/auth/refresh` | Rotation du refresh token |
 | POST | `/auth/logout` | Révoque la session |
 | GET | `/me` | Profil, entreprise, employé, permissions |
+| GET | `/employees` | Collaborateurs du périmètre : `search`, `status`, `limit` (25, max. 100), `cursor` → `{ items, nextCursor }` |
+| GET | `/employees/:id` | Fiche ; hors périmètre : 404 `employee_not_found` (tentative auditée) |
 | GET | `/health` | Santé + base |
 
 Erreurs : `{ statusCode, code, message }`. Le champ `code` est stable (`invalid_credentials`, `rate_limited`, `email_unavailable`, `session_revoked`, `validation_error`…) et se mappe sur `AppFailureType` côté Flutter ; les textes affichés restent dans les fichiers ARB.
