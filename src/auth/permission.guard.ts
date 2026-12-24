@@ -13,9 +13,12 @@ export type PermissionCode =
   | 'employees.view'
   | 'employees.create'
   | 'employees.update'
-  | 'employees.archive';
+  | 'employees.archive'
+  | 'subscriptions.view'
+  | 'subscriptions.manage';
 
 const PERMISSION_KEY = 'jobely:permission';
+interface PermissionOptions { allowInactiveSubscription?: boolean }
 
 /**
  * Vérifie en base que l'appartenance POSSÈDE la permission et que la formule inclut le module.
@@ -27,7 +30,7 @@ export class PermissionGuard implements CanActivate {
   constructor(private readonly reflector: Reflector, private readonly db: DbService) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const permission = this.reflector.get<PermissionCode>(PERMISSION_KEY, context.getHandler());
+    const { permission, opts } = this.reflector.get<{ permission: PermissionCode; opts: PermissionOptions }>(PERMISSION_KEY, context.getHandler());
     const req = context.switchToHttp().getRequest();
     const ctx: RequestContext = req.auth;
 
@@ -46,7 +49,7 @@ export class PermissionGuard implements CanActivate {
         });
       }
       return reason;
-    });
+    }, opts);
 
     if (denied === 'permission_denied') throw apiError.permissionDenied();
     if (denied === 'module_not_included') throw apiError.moduleNotIncluded();
@@ -54,6 +57,9 @@ export class PermissionGuard implements CanActivate {
   }
 }
 
-/** Protège une route : jeton valide, abonnement actif, puis permission vérifiée côté serveur. */
-export const RequirePermission = (permission: PermissionCode) =>
-  applyDecorators(SetMetadata(PERMISSION_KEY, permission), UseGuards(JwtAuthGuard, PermissionGuard), ApiBearerAuth());
+/**
+ * Protège une route : jeton valide, abonnement actif, puis permission vérifiée côté serveur.
+ * allowInactiveSubscription : réservé à la gestion de l'abonnement (src/subscription).
+ */
+export const RequirePermission = (permission: PermissionCode, opts: PermissionOptions = {}) =>
+  applyDecorators(SetMetadata(PERMISSION_KEY, { permission, opts }), UseGuards(JwtAuthGuard, PermissionGuard), ApiBearerAuth());

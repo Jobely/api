@@ -92,7 +92,7 @@ describe('Permissions et accès lié à l\'abonnement', () => {
     const login = await t.http.post('/auth/login').send({ email: me.body.user.email, password: PASSWORD });
     expect(login.status).toBe(200);
 
-    await t.setSubscription(owner, 'active');
+    await t.setSubscription(owner, 'active', null, future());
     expect((await t.get('/probe/view', owner)).status).toBe(200);
     expect((await t.get('/me', owner)).body.subscriptionActive).toBe(true);
     const count = await t.db.withContext(owner.ctx, (trx) => trx.selectFrom('hr.employee').select('id').execute());
@@ -103,13 +103,16 @@ describe('Permissions et accès lié à l\'abonnement', () => {
     expect(out.status).toBe(204);
   });
 
+  // « active » sans période payée ne donne aucun accès : c'est la date payée qui compte, pas l'étiquette.
   it.each([
-    ['trialing', 'future', 200], ['trialing', null, 402], ['active', null, 200], ['past_due', null, 200],
-    ['grace', 'future', 200], ['grace', 'past', 402], ['restricted', null, 402], ['suspended', null, 402],
-    ['canceled', null, 402], ['expired', null, 402],
-  ] as const)('abonnement %s (échéance : %s) → %i', async (status, end, expected) => {
-    const date = end === 'future' ? future() : end === 'past' ? past() : null;
-    await t.setSubscription(owner, status, status === 'trialing' ? date : null, status === 'grace' ? date : null);
+    ['trialing', 'future', null, null, 200], ['trialing', null, null, null, 402], ['active', null, null, null, 402],
+    ['active', null, 'future', 'future', 200], ['active', null, 'past', 'future', 200], ['active', null, 'past', 'past', 402],
+    ['restricted', null, 'future', 'future', 402], ['suspended', null, 'future', 'future', 402],
+    ['canceled', null, 'future', 'future', 402], ['expired', null, 'future', 'future', 402],
+  ] as const)('abonnement %s (essai : %s, payé : %s, grâce : %s) → %i', async (status, trial, paid, grace, expected) => {
+    const date = (d: string | null) => (d === 'future' ? future() : d === 'past' ? past() : null);
+    const graceEnd = date(grace);
+    await t.setSubscription(owner, status, date(trial), date(paid), graceEnd);
     expect((await t.get('/probe/view', owner)).status).toBe(expected);
   });
 

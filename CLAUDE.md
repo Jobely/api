@@ -70,12 +70,13 @@ transactionnel) avec partage manuel du lien possible ; fin d'essai sans abonneme
 Toute requête métier garde le blocage par défaut de `withContext` ; `allowInactiveSubscription` reste exceptionnel.
 
 **Module abonnements** (branche `feature/abonnements`, partie de `feature/employes`), plan validé en 4 lots : 1. espace admin
-(fait) ; 2. choix de formule, factures, accès lié à la date payée ; 3. paiement (interface commune, prestataire à confirmer :
+(fait) ; 2. choix de formule, factures, accès lié à la date payée (fait) ; 3. paiement (interface commune, prestataire à confirmer :
 FedaPay recommandé) ; 4. échéances (rappels Brevo J-7, J-3, J0, grâce, blocage sans suppression).
 Décisions : formules, limites et prix en base, jamais en dur ; prix et devise **par région** (`billing.price_region`) ; paiement
 mensuel ou annuel ; 7 jours de grâce ; nouveau prix au prochain renouvellement, nouvelle limite immédiate ; passage supérieur
 immédiat avec déduction du temps restant, passage inférieur à l'échéance. TVA et mentions de facture : à confirmer.
-`DbService.withAdmin` est réservé à `src/admin`. L'écran web de l'espace admin viendra dans un projet séparé.
+`billing.paid_period` est la seule source de vérité du payé ; seule `billing.settle_invoice` y écrit, et l'API n'a pas encore ce droit
+(le lot 3 l'accordera à un rôle dédié). `DbService.withAdmin` est réservé à `src/admin`. L'écran web de l'espace admin viendra dans un projet séparé.
 
 ## À faire ensuite (ordre convenu)
 1. ~~Valider le déploiement Railway et relier `Jobely/api`~~ : fait.

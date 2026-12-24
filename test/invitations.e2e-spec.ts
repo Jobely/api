@@ -164,7 +164,7 @@ describe('Employés : création et invitations', () => {
       expect(result(await accept('x'.repeat(43)))).toEqual([404, 'invitation_invalid']);
       await t.setSubscription(owner, 'trialing', new Date(Date.now() - 1000));
       expect(result(await accept(token))).toEqual([402, 'subscription_restricted']);
-      await t.setSubscription(owner, 'active');
+      await t.setSubscription(owner, 'active', null, new Date(Date.now() + 3_600_000));
       await t.db.withContext(owner.ctx, (trx) => sql`update platform.invitation set expires_at = now()`.execute(trx));
       expect(result(await accept(token))).toEqual([404, 'invitation_invalid']);
       expect((await t.http.post('/invitations/preview').send({ token })).status).toBe(404);

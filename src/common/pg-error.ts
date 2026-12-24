@@ -1,6 +1,17 @@
 import { DatabaseError } from 'pg';
 import { apiError } from './api-error';
 
+/** Refus de billing.quote_change et billing.set_cancellation : le message SQL est le code stable. */
+const SUBSCRIPTION_ERRORS: Record<string, string> = {
+  no_active_subscription: 'Aucun abonnement en cours.',
+  subscription_suspended: 'Abonnement suspendu : contactez Jobely.',
+  already_renewed: 'La période suivante est déjà payée.',
+  already_on_plan: 'Cette formule est déjà la vôtre.',
+  plan_unavailable: 'Cette formule n\'est pas proposée.',
+  region_unavailable: 'L\'abonnement n\'est pas encore proposé dans votre pays.',
+  price_unavailable: 'Cette formule n\'a pas de prix pour cette période.',
+};
+
 /** Traduit les erreurs métier levées par PostgreSQL (codes JB…, unicité, clés étrangères) ; sinon renvoie l'erreur telle quelle. */
 export function mapPgError(e: unknown): unknown {
   if (!(e instanceof DatabaseError)) return e;
@@ -10,6 +21,7 @@ export function mapPgError(e: unknown): unknown {
     case 'JB011': return apiError.lastOwner();
     case 'JB020': return apiError.invitationInvalid();
     case 'JB021': return apiError.alreadyMember();
+    case 'JB030': return apiError.conflict(e.message, SUBSCRIPTION_ERRORS[e.message] ?? 'Changement impossible.');
   }
   switch (e.constraint) {
     case 'employee_company_id_employee_number_key': return apiError.employeeNumberTaken();

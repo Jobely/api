@@ -26,7 +26,7 @@ export MIGRATION_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/jobl
        JOBLY_API_DB_PASSWORD=test-password-0123456789-abcdef
 pnpm build && pnpm migrate && pnpm test   # build : la commande create-admin testée utilise dist/
 ```
-Les tests e2e couvrent : espace admin (accès, étanchéité, formules, régions, prix), permissions, blocage par abonnement, inscription, login, verrouillage, rotation/réutilisation du refresh, logout, validation, isolation entre entreprises.
+Les tests e2e couvrent : abonnement (accès par date, changements, factures, droits en base), espace admin (accès, étanchéité, formules, régions, prix), permissions, blocage par abonnement, inscription, login, verrouillage, rotation/réutilisation du refresh, logout, validation, isolation entre entreprises.
 
 ## Déploiement Railway
 1. Pousser ce dépôt sur GitHub (`Jobely/api`).
@@ -55,9 +55,20 @@ PostgreSQL **18** partout : Railway, développement local et CI. Un ancien volum
 ## Permissions et abonnement
 - `@RequirePermission('employees.create')` protège une route : jeton, abonnement, permission (`iam.can`) et module de la formule. Tout refus de permission est journalisé dans `audit.audit_log` (`access.denied`).
 - Le garde vérifie la **possession**, pas la cible : un employé possède `employees.view` pour lui-même seulement. Les services filtrent donc chaque ligne avec `iam.can(membership, permission, employee)`.
-- **Fin d'essai ou abonnement inactif** : `DbService.withContext` bloque par défaut toute action de l'entreprise (402 `subscription_restricted`), consultation comprise. Exceptions : connexion, `/me` (champ `subscriptionActive`), déconnexion et, plus tard, gestion de l'abonnement. Aucune donnée n'est supprimée. États autorisés : essai non échu, `active`, `past_due`, `grace` non échue.
+- **Fin d'essai ou abonnement inactif** : `DbService.withContext` bloque par défaut toute action de l'entreprise (402 `subscription_restricted`), consultation comprise. Exceptions : connexion, `/me` (champ `subscriptionActive`), déconnexion et gestion de l'abonnement (`/subscription`, permission toujours exigée). Aucune donnée n'est supprimée. L'accès dépend de la date payée, pas d'un statut : voir *Abonnement*.
 - Une appartenance ou une entreprise désactivée perd l'accès immédiatement (401 `session_revoked`).
 - Codes ajoutés : `permission_denied` (403), `module_not_included` (403), `subscription_restricted` (402).
+
+## Abonnement
+- **Source de vérité** : `billing.paid_period`, le registre des périodes payées. `billing.subscription_state()` (`trialing`, `active`, `grace`, `expired`…) et `billing.current_plan()` s'en déduisent par la date : rien ne dépend d'une tâche planifiée.
+- **L'API ne peut rien marquer comme payé.** Elle n'écrit aucune table d'abonnement. Seule `billing.settle_invoice(facture, montant, devise)` ouvre une période : montant exact exigé, idempotente. Aucun rôle ne peut encore l'appeler ; le module de paiement le fera.
+- **Souscrire** (`start`) : effet immédiat ; les jours d'essai restants s'ajoutent. **Renouveler** (`renewal`) : à la suite de la période en cours, une seule période d'avance.
+- **Passage supérieur** (`upgrade`) : immédiat, temps restant déduit au prorata. S'il vaut plus que le nouveau prix, la durée est allongée. **Passage inférieur** (`schedule`) : au renouvellement suivant. Supérieur ou inférieur se juge au prix, à période égale. Mois → année : immédiat ; année → mois : à l'échéance.
+- **Échéance** : délai de grâce (7 jours par défaut), puis blocage. Payer pendant la grâce prolonge la période précédente ; payer après le blocage repart du jour du paiement.
+- **Résiliation** : accès jusqu'à la date payée, sans grâce ni remboursement ; annulable d'ici là.
+- **Région** : celle du pays de l'entreprise, figée au premier règlement. Pays sans région : `region_unavailable`.
+- **Factures** : figées à la création ; demande valable 24 h ; numéro consécutif `JBL-AAAA-NNNNNN` attribué au règlement. **TVA à 0 et pas de PDF** tant que les mentions légales ne sont pas confirmées par le comptable.
+- Codes (409) : `no_active_subscription`, `subscription_suspended`, `already_renewed`, `already_on_plan`, `plan_unavailable`, `region_unavailable`, `price_unavailable`.
 
 ## Archivage
 - Aucune suppression. Interdits : archiver sa propre fiche (`cannot_archive_self`), un propriétaire sans l'être soi-même (`owner_protected`), le dernier propriétaire (`last_owner`, garanti par la base).
@@ -112,6 +123,12 @@ Réservé à l'équipe Jobely, sans lien avec les comptes clients : formules, li
 | DELETE | `/employees/:id/invitation` | Annule l'invitation en cours |
 | POST | `/invitations/preview` | Public : entreprise, prénom, `accountExists` pour un jeton |
 | POST | `/invitations/accept` | Public : accepte et ouvre la session |
+| GET | `/subscription` | État, formule, date payée, changement prévu, usage, demande en attente (`subscriptions.view`) |
+| GET | `/subscription/plans` | Formules publiques et prix de la région ; `prices` vide : sur demande |
+| POST | `/subscription/quote` | Devis sans engagement (`planId` + `interval`, ou vide pour le renouvellement) ; `subscriptions.manage` |
+| POST | `/subscription/change`, `/subscription/renew` | Crée la facture à payer ou programme le changement → `{ kind, invoice }` |
+| POST | `/subscription/cancel`, `/subscription/resume` | Résilie à l'échéance ; annule la résiliation |
+| GET | `/subscription/invoices`, `/subscription/invoices/:id` | Demandes en attente et factures réglées |
 | POST | `/admin/auth/login`, `/admin/auth/logout` | Connexion admin (`email`, `password`, `code`) |
 | GET | `/admin/plans`, `/entitlements`, `/currencies`, `/regions`, `/settings` | Catalogue complet (préfixe `/admin`) |
 | POST, PATCH | `/admin/plans`, `/admin/plans/:id` | Crée ou modifie une formule |

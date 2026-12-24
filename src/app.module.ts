@@ -10,6 +10,7 @@ import { EmployeesModule } from './employees/employees.module';
 import { HealthController } from './health/health.controller';
 import { InvitationsModule } from './invitations/invitations.module';
 import { MeModule } from './me/me.module';
+import { SubscriptionModule } from './subscription/subscription.module';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { MeModule } from './me/me.module';
     EmployeesModule,
     InvitationsModule,
     AdminModule,
+    SubscriptionModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

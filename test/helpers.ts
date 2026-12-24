@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { Type } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { sql } from 'kysely';
+import { Client } from 'pg';
 import request from 'supertest';
 
 process.env.DATABASE_URL ??= 'postgresql://jobly_api:test-password-0123456789-abcdef@127.0.0.1:5432/jobly_e2e';
@@ -31,6 +32,13 @@ export class FakeMailer extends EmailSender {
     if (this.fail) throw new Error('panne simulée');
     this.sent.push(m);
   }
+}
+
+/** Requête du propriétaire de la base : préparation de cas que l'API n'a pas le droit de créer. */
+export async function asOwner<T extends object = Record<string, never>>(text: string, params: unknown[] = []): Promise<T[]> {
+  const client = new Client({ connectionString: process.env.MIGRATION_DATABASE_URL ?? 'postgresql://postgres:postgres@127.0.0.1:5432/jobly_e2e' });
+  await client.connect();
+  try { return (await client.query(text, params)).rows; } finally { await client.end(); }
 }
 
 export interface Session { token: string; ctx: RequestContext }
@@ -106,10 +114,19 @@ export async function createTestApp(controllers: Type[] = []) {
       return r.rows[0].id;
     },
 
-    setSubscription: (owner: Session, status: string, trialEndsAt: Date | null = null, graceEndsAt: Date | null = null) =>
-      db.withContext(owner.ctx, (trx) => sql`
-        update billing.subscription set status = ${status}, trial_ends_at = ${trialEndsAt}, grace_ends_at = ${graceEndsAt}
-        where company_id = ${owner.ctx.companyId}`.execute(trx), { allowInactiveSubscription: true }),
+    /** Force l'état administratif ; `paidUntil` (et `graceEndsAt`) ajoute une période payée. */
+    async setSubscription(owner: Session, status: string, trialEndsAt: Date | null = null, paidUntil: Date | null = null, graceEndsAt = paidUntil) {
+      const id = owner.ctx.companyId;
+      await asOwner('update billing.subscription set status = $2, trial_ends_at = $3 where company_id = $1', [id, status, trialEndsAt]);
+      if (!paidUntil) return;
+      await asOwner(`with i as (
+          insert into billing.invoice (company_id, subscription_id, status, kind, plan_id, billing_interval, region_id, currency, price_minor,
+                                       subtotal_minor, total_minor, plan_name, buyer_name, buyer_country, expires_at)
+          select s.company_id, s.id, 'void', 'start', s.plan_id, 'month', r.id, r.currency, 0, 0, 0, 'x', 'x', 'TG', now()
+          from billing.subscription s, billing.price_region r where s.company_id = $1 and r.code = 'uemoa' returning id, plan_id)
+        insert into billing.paid_period (company_id, invoice_id, plan_id, billing_interval, value_minor, starts_at, ends_at, grace_ends_at, anchor_day)
+        select $1, i.id, i.plan_id, 'month', 0, $2::timestamptz - interval '30 days', $2, $3, 1 from i`, [id, paidUntil, graceEndsAt]);
+    },
   };
 }
 export type TestApp = Awaited<ReturnType<typeof createTestApp>>;
