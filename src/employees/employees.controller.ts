@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, Ip, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Ip, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Auth } from '../auth/jwt-auth.guard';
 import { RequirePermission } from '../auth/permission.guard';
@@ -6,6 +6,7 @@ import { UuidPipe } from '../common/uuid.pipe';
 import type { RequestContext } from '../database/request-context';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { ListEmployeesDto } from './dto/list-employees.dto';
+import { ArchiveEmployeeDto, UpdateEmployeeDto } from './dto/update-employee.dto';
 import { EmployeesService } from './employees.service';
 
 @ApiTags('employees')
@@ -29,5 +30,28 @@ export class EmployeesController {
   @RequirePermission('employees.view')
   get(@Auth() ctx: RequestContext, @Param('id', UuidPipe) id: string, @Ip() ip: string, @Headers('user-agent') userAgent?: string) {
     return this.employees.get(ctx, id, { ip, userAgent });
+  }
+
+  @Patch(':id')
+  @RequirePermission('employees.update')
+  update(@Auth() ctx: RequestContext, @Param('id', UuidPipe) id: string, @Body() dto: UpdateEmployeeDto,
+    @Ip() ip: string, @Headers('user-agent') userAgent?: string) {
+    return this.employees.update(ctx, id, dto, { ip, userAgent });
+  }
+
+  @Post(':id/archive')
+  @HttpCode(200)
+  @RequirePermission('employees.archive')
+  archive(@Auth() ctx: RequestContext, @Param('id', UuidPipe) id: string, @Body() dto: ArchiveEmployeeDto,
+    @Ip() ip: string, @Headers('user-agent') userAgent?: string) {
+    return this.employees.archive(ctx, id, dto.leftOn, { ip, userAgent });
+  }
+
+  @Post(':id/restore')
+  @HttpCode(200)
+  @RequirePermission('employees.archive')
+  restore(@Auth() ctx: RequestContext, @Param('id', UuidPipe) id: string,
+    @Ip() ip: string, @Headers('user-agent') userAgent?: string) {
+    return this.employees.restore(ctx, id, { ip, userAgent });
   }
 }

@@ -53,6 +53,7 @@ export async function createTestApp(controllers: Type[] = []) {
     get: (path: string, s: Session) => http.get(path).set('Authorization', `Bearer ${s.token}`),
 
     post: (path: string, s: Session, body: object = {}) => http.post(path).set('Authorization', `Bearer ${s.token}`).send(body),
+    patch: (path: string, s: Session, body: object) => http.patch(path).set('Authorization', `Bearer ${s.token}`).send(body),
     del: (path: string, s: Session) => http.delete(path).set('Authorization', `Bearer ${s.token}`),
 
     async registerCompany(): Promise<Session> {

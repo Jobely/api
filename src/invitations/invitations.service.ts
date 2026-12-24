@@ -11,6 +11,7 @@ import { APP_ENV } from '../config/config.module';
 import type { AppEnv } from '../config/env';
 import { DbService, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
+import { lockEmployeeInScope } from '../employees/employee-scope';
 import { EmailSender } from '../email/email-sender';
 import type { AcceptInvitationDto, InviteEmployeeDto } from './dto/invitation.dto';
 import { invitationEmail } from './invitation-email';
@@ -47,7 +48,7 @@ export class InvitationsService {
 
     const { token, hash } = this.tokens.newRefreshToken(); // jeton opaque de 256 bits
     const created = await this.db.withContext(ctx, async (trx) => {
-      const employee = await this.lockEmployee(trx, ctx, employeeId, meta);
+      const employee = await lockEmployeeInScope(trx, ctx, employeeId, 'employees.create', meta);
       if (!employee) return null;
       if (employee.membership_id) throw apiError.alreadyMember();
       if (employee.status === 'archived') throw apiError.employeeArchived();
@@ -104,7 +105,7 @@ export class InvitationsService {
   /** Annule l'invitation en cours ; la fiche redevient « active », sans compte. */
   async revoke(ctx: RequestContext, employeeId: string, meta: ClientMeta): Promise<void> {
     const found = await this.db.withContext(ctx, async (trx) => {
-      const employee = await this.lockEmployee(trx, ctx, employeeId, meta);
+      const employee = await lockEmployeeInScope(trx, ctx, employeeId, 'employees.create', meta);
       if (!employee) return false;
       const { rows } = await sql`
         update platform.invitation set revoked_at = now()
@@ -145,21 +146,6 @@ export class InvitationsService {
   }
 
   // ------------------------------------------------------------------ interne
-  /** Verrouille la fiche si elle est dans le périmètre ; sinon null (tentative auditée si la fiche existe). */
-  private async lockEmployee(trx: Trx, ctx: RequestContext, id: string, meta: ClientMeta) {
-    const { rows } = await sql<{ membership_id: string | null; status: string; work_email: string | null; first_name: string; allowed: boolean }>`
-      select e.membership_id, e.status, e.work_email, e.first_name, iam.can(${ctx.membershipId}, 'employees.create', e.id) as allowed
-      from hr.employee e where e.id = ${id} for update of e`.execute(trx);
-    if (rows[0]?.allowed) return rows[0];
-    if (rows[0]) {
-      await writeAudit(trx, ctx, {
-        action: 'access.denied', outcome: 'denied', resourceType: 'employee', resourceId: id, ip: meta.ip, userAgent: meta.userAgent,
-        details: { permission: 'employees.create', reason: 'out_of_scope' },
-      });
-    }
-    return null;
-  }
-
   private async cancelUndelivered(ctx: RequestContext, employeeId: string, invitationId: string): Promise<void> {
     try {
       await this.db.withContext(ctx, async (trx) => {

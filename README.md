@@ -59,6 +59,12 @@ PostgreSQL **18** partout : Railway, développement local et CI. Un ancien volum
 - Une appartenance ou une entreprise désactivée perd l'accès immédiatement (401 `session_revoked`).
 - Codes ajoutés : `permission_denied` (403), `module_not_included` (403), `subscription_restricted` (402).
 
+## Archivage
+- Aucune suppression. Interdits : archiver sa propre fiche (`cannot_archive_self`), un propriétaire sans l'être soi-même (`owner_protected`), le dernier propriétaire (`last_owner`, garanti par la base).
+- Déplacer un collaborateur exige le droit sur le département d'arrivée comme sur celui de départ.
+- L'audit d'une modification liste les champs changés, jamais leurs valeurs.
+- À définir : l'effet des statuts `on_leave` et `suspended` sur l'accès. L'API ne permet pas encore de les poser.
+
 ## Invitations
 - Le lien vaut 7 jours et sert une fois ; seul le hachage du jeton est stocké. Il est placé dans le fragment (`INVITATION_URL#token=…`) : l'application le lit et le transmet dans le corps de la requête.
 - Une invitation donne **uniquement** le rôle `employee`. La fiche passe `pending` jusqu'à l'acceptation et compte dans la limite.
@@ -85,6 +91,9 @@ Brevo : l'expéditeur doit être validé, et le blocage des adresses IP inconnue
 | GET | `/employees` | Collaborateurs du périmètre : `search`, `status`, `limit` (25, max. 100), `cursor` → `{ items, nextCursor }` |
 | POST | `/employees` | Crée une fiche sans compte (`employees.create`) ; limite de la formule contrôlée en base |
 | GET | `/employees/:id` | Fiche ; hors périmètre : 404 `employee_not_found` (tentative auditée) |
+| PATCH | `/employees/:id` | Modifie les champs fournis (`null` efface un champ facultatif) ; le statut n'est pas modifiable ici |
+| POST | `/employees/:id/archive` | Archive (`leftOn` facultatif) : accès, sessions, rôles et invitation révoqués, place libérée |
+| POST | `/employees/:id/restore` | Réintègre, dans la limite de la formule, avec le seul rôle `employee` |
 | POST | `/employees/:id/invitation` | Invite ou renouvelle : `delivery` = `email` (Brevo) ou `link` (lien renvoyé une seule fois) |
 | DELETE | `/employees/:id/invitation` | Annule l'invitation en cours |
 | POST | `/invitations/preview` | Public : entreprise, prénom, `accountExists` pour un jeton |
