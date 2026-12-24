@@ -16,6 +16,30 @@ export $(grep -v '^#' .env | xargs)   # charge les variables dans le shell
 pnpm migrate                    # schéma + rôle jobly_api + mot de passe
 pnpm start:dev                  # http://localhost:3000/docs (Swagger)
 ```
+**Sans installer Node** (essais de l'application mobile), base et API ensemble :
+```bash
+cp .env.example .env            # la première fois, puis le remplir (ci-dessous)
+docker compose --profile app up --build -d  # http://localhost:3000/docs
+docker compose --profile app logs -f api    # journaux ; arrêt : docker compose --profile app stop
+```
+Émulateur Android : l'API est vue à `http://10.0.2.2:3000`. Autre appareil : renseigner `PUBLIC_API_URL`.
+Après toute modification de `.env`, relancer la première commande `up`.
+
+### Remplir `.env`
+Une ligne par valeur : `NOM=valeur`, sans espace autour de `=`, sans guillemets, sans commentaire en fin de ligne. Ce fichier n'est jamais commité ni envoyé.
+
+| Variable | En local | Où la trouver |
+|---|---|---|
+| `JOBLY_API_DB_PASSWORD` | **obligatoire** | `openssl rand -hex 24` ; la recopier dans `DATABASE_URL` si l'API tourne sans Docker |
+| `JWT_ACCESS_SECRET` | **obligatoire** | `openssl rand -hex 48` |
+| `PAYMENT_PROVIDER` | `test` ou `fedapay` | `test` : page factice ; `fedapay` : bac à sable FedaPay |
+| `FEDAPAY_SECRET_KEY` | avec `fedapay` | Compte sur `sandbox.fedapay.com`, menu **API**, clé **secrète** `sk_sandbox…` (jamais la clé publique `pk_…`) |
+| `FEDAPAY_WEBHOOK_SECRET` | vide | Production : tableau de bord FedaPay, *Webhooks* |
+| `CONTACT_EMAIL` | conseillé | Adresse affichée dans « Contacter l'équipe Jobely » |
+| `PUBLIC_API_URL` | avec `test` | `http://10.0.2.2:3000` (émulateur Android) |
+| `ADMIN_ENCRYPTION_KEY` | facultatif | `openssl rand -base64 32` : active l'espace admin |
+| `BREVO_API_KEY`, `EMAIL_SENDER_ADDRESS` | facultatif | Compte Brevo : invitations par e-mail (sinon, lien à partager) |
+
 Les migrations tournent en **transaction** (le seed des rôles utilise une table temporaire).
 
 ## Tests
@@ -26,7 +50,7 @@ export MIGRATION_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/jobl
        JOBLY_API_DB_PASSWORD=test-password-0123456789-abcdef
 pnpm build && pnpm migrate && pnpm test   # build : la commande create-admin testée utilise dist/
 ```
-Les tests e2e couvrent : abonnement (accès par date, changements, factures, droits en base), espace admin (accès, étanchéité, formules, régions, prix), permissions, blocage par abonnement, inscription, login, verrouillage, rotation/réutilisation du refresh, logout, validation, isolation entre entreprises.
+Les tests e2e couvrent : FedaPay (faux serveur local : création, signature, statuts, devises, pannes ; aucun appel réel), paiement (page, webhook signé, rejeu, montant inexact, double paiement, droits), abonnement (accès par date, changements, factures, droits en base), espace admin (accès, étanchéité, formules, régions, prix), permissions, blocage par abonnement, inscription, login, verrouillage, rotation/réutilisation du refresh, logout, validation, isolation entre entreprises.
 
 ## Déploiement Railway
 1. Pousser ce dépôt sur GitHub (`Jobely/api`).
@@ -61,13 +85,13 @@ PostgreSQL **18** partout : Railway, développement local et CI. Un ancien volum
 
 ## Abonnement
 - **Source de vérité** : `billing.paid_period`, le registre des périodes payées. `billing.subscription_state()` (`trialing`, `active`, `grace`, `expired`…) et `billing.current_plan()` s'en déduisent par la date : rien ne dépend d'une tâche planifiée.
-- **L'API ne peut rien marquer comme payé.** Elle n'écrit aucune table d'abonnement. Seule `billing.settle_invoice(facture, montant, devise)` ouvre une période : montant exact exigé, idempotente. Aucun rôle ne peut encore l'appeler ; le module de paiement le fera.
+- **L'API ne peut rien marquer comme payé.** Elle n'écrit aucune table d'abonnement. Seule `billing.settle_invoice(facture, montant, devise)` ouvre une période : montant exact exigé, idempotente. Aucun rôle ne peut l'appeler directement ; elle ne passe que par `billing.record_payment` (voir Paiement).
 - **Souscrire** (`start`) : effet immédiat ; les jours d'essai restants s'ajoutent. **Renouveler** (`renewal`) : à la suite de la période en cours, une seule période d'avance.
 - **Passage supérieur** (`upgrade`) : immédiat, temps restant déduit au prorata. S'il vaut plus que le nouveau prix, la durée est allongée. **Passage inférieur** (`schedule`) : au renouvellement suivant. Supérieur ou inférieur se juge au prix, à période égale. Mois → année : immédiat ; année → mois : à l'échéance.
 - **Échéance** : délai de grâce (7 jours par défaut), puis blocage. Payer pendant la grâce prolonge la période précédente ; payer après le blocage repart du jour du paiement.
 - **Résiliation** : accès jusqu'à la date payée, sans grâce ni remboursement ; annulable d'ici là.
 - **Région** : celle du pays de l'entreprise, figée au premier règlement. Pays sans région : `region_unavailable`.
-- **Factures** : figées à la création ; demande valable 24 h ; numéro consécutif `JBL-AAAA-NNNNNN` attribué au règlement. **TVA à 0 et pas de PDF** tant que les mentions légales ne sont pas confirmées par le comptable.
+- **Factures** : figées à la création ; demande valable 24 h ; numéro consécutif `JBL-AAAA-NNNNNN` attribué au règlement. **Pas de TVA** pour le moment (décision du 24/12/2026) ; pas de PDF tant que les mentions légales ne sont pas confirmées par le comptable.
 - Codes (409) : `no_active_subscription`, `subscription_suspended`, `already_renewed`, `already_on_plan`, `plan_unavailable`, `region_unavailable`, `price_unavailable`.
 
 ## Archivage
@@ -91,6 +115,31 @@ PostgreSQL **18** partout : Railway, développement local et CI. Un ancien volum
 
 Brevo : l'expéditeur doit être validé, et le blocage des adresses IP inconnues désactivé (*Security → Authorized IPs*), car l'adresse sortante de Railway peut changer.
 
+## Paiement
+- **Page hébergée par le prestataire** : ni l'application ni l'API ne voient un numéro de carte. `POST /subscription/invoices/:id/pay` renvoie l'adresse à ouvrir dans le navigateur ; un double clic ou une reprise rendent la même page.
+- **Activation** : un webhook signé, ou `POST …/refresh` au retour dans l'application, déclenche une **relecture du paiement chez le prestataire**. Seul cet état relu, au montant et dans la devise exacts, règle la facture. Rejeux et appels simultanés sont sans effet.
+- **Base** : seul le rôle `jobly_billing` (`DbService.withBilling`, réservé à `src/payments`) peut appeler `billing.record_payment`. Il ne lit aucune table et ne peut pas régler une facture directement.
+- **Argent reçu mais non affectable** (demande remplacée, double paiement, montant inexact) : jamais perdu ni appliqué en silence, il est listé dans `GET /admin/payments/review` pour un traitement humain.
+- **Prestataire** (`PAYMENT_PROVIDER`) : `none` (défaut : 503 `payment_not_configured`), `test` (page factice, sans argent, **refusée en production**) ou `fedapay` (choisi le 24/12/2026 pour la première version).
+- **Changer de prestataire** : écrire une classe `PaymentProvider` (ouvrir une page, vérifier un webhook, relire un paiement), l'ajouter dans `payments.module.ts` et ses variables dans `env.ts`. Factures, abonnements, base et application mobile ne changent pas.
+- Avant d'ouvrir une nouvelle page, les tentatives précédentes sont relues : un paiement confirmé tardivement n'est pas demandé deux fois.
+- `PUBLIC_API_URL` : adresse de l'API telle que la voit le téléphone.
+- Codes : `invoice_not_payable`, `payment_in_progress` (409), `payment_provider_unavailable` (502), `invalid_signature` (400).
+
+### FedaPay
+- **La clé choisit l'environnement** : `sk_live…` exigée en production, `sk_sandbox…` partout ailleurs. L'API refuse de démarrer sinon : ni argent réel en développement, ni abonnement gratuit en production.
+- **Franc CFA (XOF) uniquement.** Une entreprise de la région `standard` (euros) voit les offres mais ne peut pas encore payer en ligne (`paymentMethods` vide, 503 `payment_not_configured`). À résoudre avant de vendre hors UEMOA.
+- **Pas de prélèvement automatique** dans la documentation de FedaPay : chaque échéance se paie à la main, d'où les rappels du lot 4.
+- Seuls le montant, le nom de la formule et une référence sont transmis : aucune donnée personnelle.
+- **Essais** : numéros mobile money `64000001` et `66000001` = paiement réussi, tout autre numéro = échec (opérateur de test `momo_test`). Aucune carte de test n'est documentée.
+- **Webhook (production)** : tableau de bord FedaPay, *Webhooks*, adresse `https://<domaine>/payments/webhooks/fedapay`, événements `transaction.*` ; copier son secret dans `FEDAPAY_WEBHOOK_SECRET`. En local, FedaPay ne peut pas joindre l'API : `POST …/refresh`, appelé par l'application pendant l'attente, suffit.
+- Un remboursement fait dans le tableau de bord FedaPay ne modifie pas l'abonnement.
+
+## Confidentialité et contact
+- `GET /legal/privacy-policy` sert le texte (français, anglais) écrit dans `src/legal/privacy-policy.ts`. Il est **versionné** : l'invité coche « J'ai lu », l'application renvoie la version affichée, et elle est conservée dans `platform.invitation.privacy_policy_version`. Version dépassée : 409 `privacy_policy_changed`.
+- **Le texte actuel est un brouillon.** Avant l'ouverture au public : relecture par un juriste, raison sociale, durées de conservation, et déclaration préalable à l'IPDCP (loi togolaise n° 2019-014).
+- `GET /reference/contact` renvoie `CONTACT_EMAIL` ; l'application ouvre la messagerie de l'appareil. Absente : 503 `contact_not_configured`.
+
 ## Espace admin (plateforme)
 Réservé à l'équipe Jobely, sans lien avec les comptes clients : formules, limites, modules, régions, prix, durée d'essai et délai de grâce y sont des **données**, modifiables sans déploiement.
 - **Accès** : mot de passe Argon2id **et** code TOTP à usage unique ; session de 8 h, révocable, vérifiée à chaque requête ; verrouillage de 15 min après 5 échecs. Un jeton client n'ouvre aucune route `/admin`, et inversement.
@@ -103,7 +152,16 @@ Réservé à l'équipe Jobely, sans lien avec les comptes clients : formules, li
 - Un prix dépend de la formule, de la région et de la période (`month`, `year`). Les montants sont des chaînes (`"5000"`, `"19.90"`), contrôlées selon les décimales de la devise. Changer un prix conserve l'ancien, désactivé.
 - `defaultRegionId` : région des pays non répertoriés ; `null` = abonnement indisponible dans ces pays.
 - Une limite modifiée s'applique immédiatement à tous les abonnés ; la baisser ne supprime personne, seuls les ajouts sont bloqués. `null` = illimité.
-- **Aucun prix n'est livré** : les montants sont à saisir dans l'espace admin.
+- `standard` (EUR) est la région par défaut : la même offre pour tous les pays. `uemoa` porte la même offre en francs CFA, seule monnaie du mobile money.
+
+| Offre de départ (mois / an) | Collaborateurs | `standard` | `uemoa` |
+|---|---|---|---|
+| Basique (`starter`) | 10 | 15 € / 162 € | 9 840 / 106 272 F CFA |
+| Startup (`business`) | 50 | 30 € / 324 € | 19 680 / 212 544 F CFA |
+| Max (`professional`) | 100 | 50 € / 540 € | 32 800 / 354 240 F CFA |
+| Sur mesure (`enterprise`) | illimité | sur demande | sur demande |
+
+Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizaine. **Prix annuel : 12 mois moins 10 %** (décision du 24/12/2026), exact, sans arrondi. Tout se modifie dans l'espace admin ; changer un prix mensuel ne recalcule pas le prix annuel.
 
 ## Endpoints
 | Méthode | Route | Rôle |
@@ -122,13 +180,19 @@ Réservé à l'équipe Jobely, sans lien avec les comptes clients : formules, li
 | POST | `/employees/:id/invitation` | Invite ou renouvelle : `delivery` = `email` (Brevo) ou `link` (lien renvoyé une seule fois) |
 | DELETE | `/employees/:id/invitation` | Annule l'invitation en cours |
 | POST | `/invitations/preview` | Public : entreprise, prénom, `accountExists` pour un jeton |
-| POST | `/invitations/accept` | Public : accepte et ouvre la session |
+| POST | `/invitations/accept` | Public : accepte (`password`, `privacyPolicyVersion` lue) et ouvre la session |
 | GET | `/subscription` | État, formule, date payée, changement prévu, usage, demande en attente (`subscriptions.view`) |
 | GET | `/subscription/plans` | Formules publiques et prix de la région ; `prices` vide : sur demande |
 | POST | `/subscription/quote` | Devis sans engagement (`planId` + `interval`, ou vide pour le renouvellement) ; `subscriptions.manage` |
 | POST | `/subscription/change`, `/subscription/renew` | Crée la facture à payer ou programme le changement → `{ kind, invoice }` |
 | POST | `/subscription/cancel`, `/subscription/resume` | Résilie à l'échéance ; annule la résiliation |
 | GET | `/subscription/invoices`, `/subscription/invoices/:id` | Demandes en attente et factures réglées |
+| POST | `/subscription/invoices/:id/pay` | Ouvre la page de paiement → `{ url, expiresAt }` (`subscriptions.manage`) |
+| POST | `/subscription/invoices/:id/refresh` | Relit le paiement chez le prestataire → facture à jour |
+| POST | `/payments/webhooks/:provider` | Notification signée du prestataire |
+| GET | `/reference/countries` | Public : pays, devise et fuseaux de l'inscription (`lang` = `fr` ou `en`) |
+| GET | `/reference/contact` | Public : adresse de l'équipe Jobely |
+| GET | `/legal/privacy-policy` | Public : politique de confidentialité versionnée (`lang` = `fr` ou `en`) |
 | POST | `/admin/auth/login`, `/admin/auth/logout` | Connexion admin (`email`, `password`, `code`) |
 | GET | `/admin/plans`, `/entitlements`, `/currencies`, `/regions`, `/settings` | Catalogue complet (préfixe `/admin`) |
 | POST, PATCH | `/admin/plans`, `/admin/plans/:id` | Crée ou modifie une formule |
@@ -136,6 +200,8 @@ Réservé à l'équipe Jobely, sans lien avec les comptes clients : formules, li
 | PUT, DELETE | `/admin/plans/:id/prices`, `/admin/plans/:id/prices/:priceId` | Fixe ou retire un prix par région et période |
 | POST, PATCH | `/admin/regions`, `/admin/regions/:id` | Crée ou modifie une région |
 | PATCH | `/admin/settings` | Formule et durée d'essai, délai de grâce, région par défaut |
+| GET | `/admin/payments/review` | Paiements reçus à traiter à la main |
+| POST | `/admin/payments/review/:id/close` | Marque un paiement comme traité |
 | GET | `/health` | Santé + base |
 
 Erreurs : `{ statusCode, code, message }`. Le champ `code` est stable (`invalid_credentials`, `rate_limited`, `email_unavailable`, `session_revoked`, `validation_error`…) et se mappe sur `AppFailureType` côté Flutter ; les textes affichés restent dans les fichiers ARB.

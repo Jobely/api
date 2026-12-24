@@ -285,6 +285,24 @@ describe('Espace admin', () => {
     });
   });
 
+  it('paiements à vérifier : visibles et clôturables par l\'admin seulement, action auditée', async () => {
+    const c = await t.registerCompany();
+    const planId = (await plan('starter')).id;
+    const { invoice } = (await t.post('/subscription/change', c, { planId, interval: 'month' })).body;
+    const { url } = (await t.post(`/subscription/invoices/${invoice.id}/pay`, c)).body;
+    await t.post('/subscription/cancel', c); // sans effet pendant l'essai
+    await t.post('/subscription/change', c, { planId: (await plan('business')).id, interval: 'month' }); // remplace la demande
+    await t.http.post(`${new URL(url).pathname}/succeeded`);
+    const mine = async () => (await call('get', '/payments/review')).body.find((p: { invoiceId: string }) => p.invoiceId === invoice.id);
+    const row = await mine();
+    expect(row).toMatchObject({ companyName: 'Atelier', reason: 'invoice_replaced', provider: 'test', amount: '9840', currency: 'XOF' });
+    expect((await call('get', '/payments/review', undefined, c.token)).status).toBe(401);
+    expect((await call('post', `/payments/review/${row.id}/close`)).status).toBe(204);
+    expect(await mine()).toBeUndefined();
+    expect((await call('post', `/payments/review/${row.id}/close`)).status).toBe(404);
+    expect((await owner.query("select 1 from audit.audit_log where action = 'admin.payment.review_closed' and resource_id = $1", [row.id])).rowCount).toBe(1);
+  });
+
   describe('régions et prix', () => {
     it('une formule a un prix et une devise par région', async () => {
       const p = await newPlan();

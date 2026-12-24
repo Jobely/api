@@ -8,7 +8,10 @@ import request from 'supertest';
 
 process.env.DATABASE_URL ??= 'postgresql://jobly_api:test-password-0123456789-abcdef@127.0.0.1:5432/jobly_e2e';
 process.env.THROTTLE_DISABLED = 'true';
+process.env.PAYMENT_PROVIDER ??= 'test';
+process.env.PUBLIC_API_URL ??= 'http://api.demo.test';
 process.env.INVITATION_URL ??= 'https://app.demo.test/invitation';
+process.env.CONTACT_EMAIL ??= 'contact@demo.test';
 process.env.JWT_ACCESS_SECRET ??= 'e2e-secret-e2e-secret-e2e-secret-0123456789';
 
 import { AppModule } from '../src/app.module';
@@ -48,7 +51,7 @@ export async function createTestApp(controllers: Type[] = []) {
   const mailer = new FakeMailer();
   const mod = await Test.createTestingModule({ imports: [AppModule, AuthModule], controllers })
     .overrideProvider(EmailSender).useValue(mailer).compile();
-  const app = mod.createNestApplication<NestExpressApplication>();
+  const app = mod.createNestApplication<NestExpressApplication>({ rawBody: true });
   configureApp(app, loadEnv());
   await app.init();
   const http = request(app.getHttpServer());

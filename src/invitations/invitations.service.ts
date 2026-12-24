@@ -13,6 +13,7 @@ import { DbService, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
 import { lockEmployeeInScope } from '../employees/employee-scope';
 import { EmailSender } from '../email/email-sender';
+import { PRIVACY_POLICY_VERSION } from '../legal/privacy-policy';
 import type { AcceptInvitationDto, InviteEmployeeDto } from './dto/invitation.dto';
 import { invitationEmail } from './invitation-email';
 
@@ -123,12 +124,14 @@ export class InvitationsService {
     return {
       companyName: i.company_name, firstName: i.first_name, email: i.email,
       expiresAt: i.expires_at.toISOString(), accountExists: i.user_id !== null,
+      privacyPolicyVersion: PRIVACY_POLICY_VERSION, // à renvoyer à l'acceptation
     };
   }
 
   /** Accepte l'invitation et ouvre la session. Un compte existant doit prouver son mot de passe actuel. */
   async accept(dto: AcceptInvitationDto, meta: ClientMeta): Promise<SessionResponse> {
     const invitation = await this.find(dto.token);
+    if (dto.privacyPolicyVersion !== PRIVACY_POLICY_VERSION) throw apiError.privacyPolicyChanged();
     let userId: string | null = null;
     let passwordHash: string | null = null;
     if (invitation.user_id) {
@@ -139,7 +142,7 @@ export class InvitationsService {
     }
 
     const { rows } = await sql<{ o_user_id: string; o_company_id: string; o_membership_id: string; o_company_name: string }>`
-      select * from platform.accept_invitation(${this.tokens.hashRefreshToken(dto.token)}, ${userId}::uuid, ${passwordHash}::text)`
+      select * from platform.accept_invitation(${this.tokens.hashRefreshToken(dto.token)}, ${userId}::uuid, ${passwordHash}::text, ${PRIVACY_POLICY_VERSION}::text)`
       .execute(this.db.kysely).catch((e) => { throw mapPgError(e); });
     const r = rows[0];
     return this.auth.openSession(r.o_user_id, r.o_company_id, r.o_membership_id, r.o_company_name, meta);

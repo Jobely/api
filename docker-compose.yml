@@ -1,4 +1,6 @@
-# Base PostgreSQL locale (développement). L'API tourne sur la machine : pnpm start:dev
+# Développement uniquement.
+# Base seule (API lancée par « pnpm start:dev ») : docker compose up -d db
+# Base + API, sans installer Node (essais de l'application mobile) : docker compose --profile app up --build
 services:
   db:
     image: postgres:18
@@ -16,5 +18,31 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+  migrate:
+    profiles: [app]
+    build: .
+    command: ["sh", "-c", "node node_modules/node-pg-migrate/bin/node-pg-migrate.js -m migrations --database-url-var MIGRATION_DATABASE_URL up && node scripts/set-api-role-password.js"]
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://postgres:postgres@db:5432/jobly
+      JOBLY_API_DB_PASSWORD: ${JOBLY_API_DB_PASSWORD:-}
+    depends_on:
+      db: { condition: service_healthy }
+  api:
+    profiles: [app]
+    build: .
+    env_file: .env
+    environment:
+      NODE_ENV: development
+      PORT: 3000
+      MIGRATION_DATABASE_URL: ""
+      DATABASE_URL: postgresql://jobly_api:${JOBLY_API_DB_PASSWORD:-}@db:5432/jobly
+      # Par défaut : page de paiement factice, sans argent. « fedapay » dans .env : bac à sable FedaPay.
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-test}
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-http://10.0.2.2:3000}
+      # Lien ouvert par l'application mobile compilée en debug.
+      INVITATION_URL: jobely://app/activate
+    ports: ["3000:3000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
 volumes:
   jobly_pg:

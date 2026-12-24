@@ -6,6 +6,7 @@ import { fromMinor } from '../common/money';
 import { mapPgError } from '../common/pg-error';
 import { DbService, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
+import { PaymentProvider } from '../payments/payment-provider';
 import type { ChangeSubscriptionDto, QuoteSubscriptionDto } from './dto/subscription.dto';
 
 interface ClientMeta { ip?: string; userAgent?: string }
@@ -13,7 +14,7 @@ interface PriceRow { planId: string; interval: string; minor: string; currency: 
 interface InvoiceRow {
   id: string; number: string | null; status: string; kind: string; plan: string; interval: string; currency: string; digits: number;
   price: string; credit: string; tax: string; total: string; periodStart: Date; periodEnd: Date;
-  createdAt: Date; expiresAt: Date; paidAt: Date | null; buyerName: string; buyerCountry: string;
+  createdAt: Date; expiresAt: Date; paidAt: Date | null; lastPayment: string | null; buyerName: string; buyerCountry: string;
 }
 interface QuoteRow {
   kind: string; plan_id: string; billing_interval: string; currency: string; minor_digits: number;
@@ -26,7 +27,7 @@ interface QuoteRow {
  */
 @Injectable()
 export class SubscriptionService {
-  constructor(private readonly db: DbService) {}
+  constructor(private readonly db: DbService, private readonly payment: PaymentProvider) {}
 
   overview(ctx: RequestContext) {
     return this.run(ctx, async (trx) => {
@@ -68,9 +69,13 @@ export class SubscriptionService {
         select pp.plan_id as "planId", pp.billing_interval as interval, pp.amount_minor::text as minor, c.code as currency, c.minor_digits as digits
         from billing.plan_price pp join billing.currency c on c.code = pp.currency
         where pp.is_active and pp.region_id = billing.company_region(${ctx.companyId}) order by pp.billing_interval`.execute(trx);
-      const region = (await sql<{ ok: boolean }>`select billing.company_region(${ctx.companyId}) is not null as ok`.execute(trx)).rows[0].ok;
+      const { ok, trialDays } = (await sql<{ ok: boolean; trialDays: number }>`
+        select billing.company_region(${ctx.companyId}) is not null as ok, trial_days as "trialDays" from billing.settings`.execute(trx)).rows[0];
       return {
-        available: region, // false : Jobely n'est pas encore vendu dans ce pays
+        available: ok, // false : Jobely n'est pas encore vendu dans ce pays
+        trialDays,
+        // Vide : aucun prestataire configuré, ou qui n'encaisse pas la devise de la région.
+        paymentMethods: prices.rows.every((p) => this.payment.supportsCurrency(p.currency)) ? this.payment.methods : [],
         plans: plans.rows.map((p) => ({
           ...p,
           prices: prices.rows.filter((x) => x.planId === p.id)
@@ -143,6 +148,7 @@ export class SubscriptionService {
              i.currency, c.minor_digits as digits, i.price_minor::text as price, i.credit_minor::text as credit,
              i.tax_minor::text as tax, i.total_minor::text as total, i.period_start as "periodStart", i.period_end as "periodEnd",
              i.created_at as "createdAt", i.expires_at as "expiresAt", i.paid_at as "paidAt",
+             (select a.status from billing.payment_attempt a where a.invoice_id = i.id order by a.created_at desc limit 1) as "lastPayment",
              i.buyer_name as "buyerName", i.buyer_country as "buyerCountry"
       from billing.invoice i join billing.currency c on c.code = i.currency
       where true ${filter} order by i.created_at desc, i.id limit 100`.execute(trx);

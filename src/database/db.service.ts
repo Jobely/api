@@ -85,6 +85,14 @@ export class DbService implements OnModuleDestroy {
     });
   }
 
+  /** Résultat d'un paiement relu chez le prestataire. Seul rôle pouvant activer un abonnement. Réservé à src/payments. */
+  withBilling<T>(fn: (trx: Trx) => Promise<T>): Promise<T> {
+    return this.kysely.transaction().execute(async (trx) => {
+      await sql`set local role jobly_billing`.execute(trx);
+      return fn(trx);
+    });
+  }
+
   async ping(): Promise<void> {
     await sql`select 1`.execute(this.kysely);
   }

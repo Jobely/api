@@ -318,7 +318,10 @@ describe('Abonnement', () => {
     const moveTo = (country: string) => asOwner('update platform.company set country_code = $2 where id = $1', [owner.ctx.companyId, country]);
 
     it('pays hors région : indisponible ; région désactivée aussi ; prix et devise de la région sinon', async () => {
+      const [{ id: standard }] = await asOwner<{ id: string }>('select default_region_id as id from billing.settings');
       await moveTo('JP');
+      expect((await overview()).region).toMatchObject({ code: 'standard', currency: 'EUR' });
+      await asOwner('update billing.settings set default_region_id = null');
       expect((await t.get('/subscription/plans', owner)).body.available).toBe(false);
       expect((await overview()).region).toBeNull();
       expect(result(await change(plan.small))).toEqual([409, 'region_unavailable']);
@@ -332,6 +335,7 @@ describe('Abonnement', () => {
         await asOwner('update billing.price_region set is_active = false where id = $1', [r.id]);
         expect(result(await change(plan.small))).toEqual([409, 'region_unavailable']);
       } finally {
+        await asOwner('update billing.settings set default_region_id = $1', [standard]);
         await asOwner("delete from billing.price_region_country where country_code = 'JP'");
       }
     });

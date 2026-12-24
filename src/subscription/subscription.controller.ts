@@ -5,6 +5,7 @@ import { RequirePermission } from '../auth/permission.guard';
 import { UuidPipe } from '../common/uuid.pipe';
 import type { RequestContext } from '../database/request-context';
 import { ChangeSubscriptionDto, QuoteSubscriptionDto } from './dto/subscription.dto';
+import { PaymentsService } from '../payments/payments.service';
 import { SubscriptionService } from './subscription.service';
 
 /** Seules routes métier ouvertes à une entreprise bloquée. La permission reste toujours exigée. */
@@ -14,7 +15,7 @@ const CanManage = () => RequirePermission('subscriptions.manage', { allowInactiv
 @ApiTags('subscription')
 @Controller('subscription')
 export class SubscriptionController {
-  constructor(private readonly subscription: SubscriptionService) {}
+  constructor(private readonly subscription: SubscriptionService, private readonly payments: PaymentsService) {}
 
   @Get() @CanView()
   overview(@Auth() ctx: RequestContext) {
@@ -33,6 +34,19 @@ export class SubscriptionController {
 
   @Get('invoices/:id') @CanView()
   invoice(@Auth() ctx: RequestContext, @Param('id', UuidPipe) id: string) {
+    return this.subscription.invoice(ctx, id);
+  }
+
+  /** Page de paiement du prestataire, à ouvrir dans le navigateur. */
+  @Post('invoices/:id/pay') @HttpCode(200) @CanManage()
+  pay(@Auth() ctx: RequestContext, @Param('id', UuidPipe) id: string, @Ip() ip: string, @Headers('user-agent') userAgent?: string) {
+    return this.payments.pay(ctx, id, { ip, userAgent });
+  }
+
+  /** Relit le paiement chez le prestataire puis renvoie la facture à jour. */
+  @Post('invoices/:id/refresh') @HttpCode(200) @CanManage()
+  async refresh(@Auth() ctx: RequestContext, @Param('id', UuidPipe) id: string) {
+    await this.payments.refresh(ctx, id);
     return this.subscription.invoice(ctx, id);
   }
 

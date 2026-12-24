@@ -144,6 +144,20 @@ export class AdminCatalogService {
     });
   }
 
+  // ---------------------------------------------------- paiements à vérifier
+  paymentsToReview() {
+    return this.db.withAdmin(async (trx) => (await sql<{ minor: string; digits: number }>`select * from billing.payments_to_review()`.execute(trx)).rows
+      .map(({ minor, digits, ...p }) => ({ ...p, amount: fromMinor(minor, digits) })));
+  }
+
+  closePaymentReview(admin: AdminContext, id: string): Promise<void> {
+    return this.write(async (trx) => {
+      const { rows } = await sql<{ ok: boolean }>`select billing.close_payment_review(${id}) as ok`.execute(trx);
+      if (!rows[0].ok) throw apiError.resourceNotFound();
+      await writeAdminAudit(trx, admin, 'admin.payment.review_closed', { type: 'payment_attempt', id });
+    });
+  }
+
   // ----------------------------------------------------------------- réglages
   updateSettings(admin: AdminContext, dto: UpdateSettingsDto) {
     return this.write(async (trx) => {

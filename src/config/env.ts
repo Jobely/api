@@ -13,6 +13,9 @@ export interface AppEnv {
   swaggerEnabled: boolean;
   corsOrigins: string[];
   throttleDisabled: boolean; // tests uniquement
+  paymentProvider: 'none' | 'test' | 'fedapay'; // none : le paiement répond 503
+  fedapay?: { secretKey: string; webhookSecret?: string; apiUrl: string };
+  publicApiUrl?: string; // adresse de l'API vue du téléphone (page de paiement de test)
   adminEncryptionKey?: Buffer; // absente : l'espace admin est désactivé (503)
   // Facultatifs : sans eux, l'invitation répond 503 au lieu de simuler un envoi.
   invitationUrl?: string; // page ou lien d'application ouvert par l'invité
@@ -20,6 +23,7 @@ export interface AppEnv {
   brevoApiUrl: string;
   emailSenderAddress?: string;
   emailSenderName: string;
+  contactEmail?: string; // adresse affichée dans « Contacter l'équipe »
 }
 
 function required(name: string): string {
@@ -34,6 +38,37 @@ function invitationUrl(nodeEnv: string): string | undefined {
   if (!URL.canParse(v)) throw new Error('INVITATION_URL invalide.');
   if (nodeEnv === 'production' && new URL(v).protocol === 'http:') throw new Error('INVITATION_URL doit être en https.');
   return v;
+}
+
+function contactEmail(): string | undefined {
+  const v = process.env.CONTACT_EMAIL?.trim() || undefined;
+  if (v && !/^[^\s@<>?&]+@[^\s@<>?&]+\.[^\s@<>?&]+$/.test(v)) throw new Error('CONTACT_EMAIL invalide.');
+  return v;
+}
+
+/** La clé choisit l'environnement : argent réel en production seulement, bac à sable partout ailleurs. */
+function fedapay(nodeEnv: string): AppEnv['fedapay'] {
+  const production = nodeEnv === 'production';
+  const secretKey = required('FEDAPAY_SECRET_KEY');
+  const webhookSecret = process.env.FEDAPAY_WEBHOOK_SECRET || undefined;
+  // Jamais la valeur dans le message : il part dans les journaux.
+  if (!secretKey.startsWith(production ? 'sk_live' : 'sk_sandbox')) {
+    throw new Error(`FEDAPAY_SECRET_KEY doit commencer par ${production ? 'sk_live en production' : 'sk_sandbox hors production'}.`);
+  }
+  // Facultatif en local, où FedaPay ne peut pas joindre l'API : l'application fait relire le paiement.
+  if (production && !webhookSecret) throw new Error('FEDAPAY_WEBHOOK_SECRET est requis en production.');
+  const apiUrl = production ? 'https://api.fedapay.com' : process.env.FEDAPAY_API_URL || 'https://sandbox-api.fedapay.com';
+  return { secretKey, webhookSecret, apiUrl };
+}
+
+function payment(nodeEnv: string): Pick<AppEnv, 'paymentProvider' | 'publicApiUrl' | 'fedapay'> {
+  const provider = process.env.PAYMENT_PROVIDER || 'none';
+  const publicApiUrl = process.env.PUBLIC_API_URL?.replace(/\/+$/, '') || undefined;
+  if (provider !== 'none' && provider !== 'test' && provider !== 'fedapay') throw new Error('PAYMENT_PROVIDER inconnu (none, test, fedapay).');
+  // Un faux paiement ne doit jamais pouvoir activer un abonnement réel.
+  if (provider === 'test' && nodeEnv === 'production') throw new Error('PAYMENT_PROVIDER=test est interdit en production.');
+  if (provider === 'test' && !(publicApiUrl && URL.canParse(publicApiUrl))) throw new Error('PUBLIC_API_URL est requis avec PAYMENT_PROVIDER=test.');
+  return { paymentProvider: provider, publicApiUrl, fedapay: provider === 'fedapay' ? fedapay(nodeEnv) : undefined };
 }
 
 export function loadEnv(): AppEnv {
@@ -54,11 +89,13 @@ export function loadEnv(): AppEnv {
     swaggerEnabled: (process.env.SWAGGER_ENABLED ?? (nodeEnv === 'production' ? 'false' : 'true')) === 'true',
     throttleDisabled: nodeEnv !== 'production' && process.env.THROTTLE_DISABLED === 'true',
     adminEncryptionKey: process.env.ADMIN_ENCRYPTION_KEY ? parseEncryptionKey(process.env.ADMIN_ENCRYPTION_KEY, 'ADMIN_ENCRYPTION_KEY') : undefined,
+    ...payment(nodeEnv),
     invitationUrl: invitationUrl(nodeEnv),
     brevoApiKey: process.env.BREVO_API_KEY || undefined,
     brevoApiUrl: process.env.BREVO_API_URL || 'https://api.brevo.com',
     emailSenderAddress: process.env.EMAIL_SENDER_ADDRESS || undefined,
     emailSenderName: process.env.EMAIL_SENDER_NAME || 'Jobely',
+    contactEmail: contactEmail(),
     corsOrigins: (process.env.CORS_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
   };
 }

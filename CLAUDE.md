@@ -70,25 +70,32 @@ transactionnel) avec partage manuel du lien possible ; fin d'essai sans abonneme
 Toute requête métier garde le blocage par défaut de `withContext` ; `allowInactiveSubscription` reste exceptionnel.
 
 **Module abonnements** (branche `feature/abonnements`, partie de `feature/employes`), plan validé en 4 lots : 1. espace admin
-(fait) ; 2. choix de formule, factures, accès lié à la date payée (fait) ; 3. paiement (interface commune, prestataire à confirmer :
-FedaPay recommandé) ; 4. échéances (rappels Brevo J-7, J-3, J0, grâce, blocage sans suppression).
+(fait) ; 2. choix de formule, factures, accès lié à la date payée (fait) ; 3. paiement (fait : interface commune, prestataire
+de test et **FedaPay**, choisi pour la première version ; essai réel en bac à sable à faire avec la clé de l'utilisateur) ; 4. échéances (rappels Brevo J-7, J-3, J0, grâce, blocage sans suppression).
 Décisions : formules, limites et prix en base, jamais en dur ; prix et devise **par région** (`billing.price_region`) ; paiement
 mensuel ou annuel ; 7 jours de grâce ; nouveau prix au prochain renouvellement, nouvelle limite immédiate ; passage supérieur
-immédiat avec déduction du temps restant, passage inférieur à l'échéance. TVA et mentions de facture : à confirmer.
-`billing.paid_period` est la seule source de vérité du payé ; seule `billing.settle_invoice` y écrit, et l'API n'a pas encore ce droit
-(le lot 3 l'accordera à un rôle dédié). `DbService.withAdmin` est réservé à `src/admin`. L'écran web de l'espace admin viendra dans un projet séparé.
+immédiat avec déduction du temps restant, passage inférieur à l'échéance.
+Offres (24/12/2026), identiques pour tous les pays : Basique 15 €/10, Startup 30 €/50, Max 50 €/100, au-delà « nous contacter » ; annuel = 12 mois moins 10 % ; pas de TVA
+pour le moment. Mentions de facture : à confirmer.
+`billing.paid_period` est la seule source de vérité du payé ; seule `billing.settle_invoice` y écrit, uniquement via
+`billing.record_payment` (rôle `jobly_billing`), après relecture du paiement chez le prestataire. `DbService.withAdmin` est réservé à
+`src/admin`, `DbService.withBilling` à `src/payments`. `PAYMENT_PROVIDER=test` est refusé en production.
+FedaPay : XOF uniquement (clients en euros non encaissables pour l'instant), pas de prélèvement automatique, clé `sk_live` exigée en
+production et `sk_sandbox` ailleurs.
+Politique de confidentialité servie et versionnée par l'API (brouillon à valider par un juriste) : l'invité doit cocher « J'ai lu ». L'écran web de l'espace admin viendra dans un projet séparé.
 
 ## À faire ensuite (ordre convenu)
 1. ~~Valider le déploiement Railway et relier `Jobely/api`~~ : fait.
 2. ~~Module **employés**~~ : fait, à fusionner avec les abonnements (sinon une entreprise bloquée ne peut pas s'abonner).
 3. **Abonnements/paiements** (en cours), puis pointage (heures), puis congés, puis paie.
-4. Brancher l'app Flutter sur les endpoints d'authentification (codes d'erreur stables : `invalid_credentials`,
+4. App Flutter (branche `feature/api` de `Jobely/mobile`) : inscription, connexion, abonnement, paiement et invitations reliés ;
+   chaque nouveau module d'API est à y relier (codes d'erreur stables : `invalid_credentials`,
    `rate_limited`, `email_unavailable`, `session_revoked`, `validation_error`… à mapper sur `AppFailureType`).
 
 ## Dette connue avant la production
 Vérification d'e-mail (le compte est actif dès l'inscription), MFA TOTP, événements de connexion dans `audit`,
 un double refresh simultané révoque la session (traité comme une réutilisation), sauvegardes Railway et plan de
-restauration. Ne jamais commiter de secrets ; en production, variables Railway uniquement.
+restauration, politique de confidentialité validée et déclaration IPDCP. Ne jamais commiter de secrets ; en production, variables Railway uniquement.
 
 ## Méthode
 Travailler par étapes, présenter un court plan avant chaque intervention importante, vérifier l'existant avant de

@@ -9,6 +9,8 @@ const SUBSCRIPTION_ERRORS: Record<string, string> = {
   already_on_plan: 'Cette formule est déjà la vôtre.',
   plan_unavailable: 'Cette formule n\'est pas proposée.',
   region_unavailable: 'L\'abonnement n\'est pas encore proposé dans votre pays.',
+  invoice_not_payable: 'Cette demande de paiement n\'est plus valable.',
+  payment_in_progress: 'Une page de paiement est déjà en cours d\'ouverture.',
   price_unavailable: 'Cette formule n\'a pas de prix pour cette période.',
 };
 

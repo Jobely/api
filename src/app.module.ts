@@ -8,8 +8,10 @@ import type { AppEnv } from './config/env';
 import { DatabaseModule } from './database/database.module';
 import { EmployeesModule } from './employees/employees.module';
 import { HealthController } from './health/health.controller';
+import { LegalController } from './legal/legal.controller';
 import { InvitationsModule } from './invitations/invitations.module';
 import { MeModule } from './me/me.module';
+import { ReferenceController } from './reference/reference.controller';
 import { SubscriptionModule } from './subscription/subscription.module';
 
 @Module({
@@ -30,7 +32,7 @@ import { SubscriptionModule } from './subscription/subscription.module';
     AdminModule,
     SubscriptionModule,
   ],
-  controllers: [HealthController],
+  controllers: [HealthController, LegalController, ReferenceController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}

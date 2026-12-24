@@ -1,5 +1,6 @@
-import { createTestApp, PASSWORD, Session, TestApp, uniq } from './helpers';
+import { asOwner, createTestApp, PASSWORD, Session, TestApp, uniq } from './helpers';
 import { sql } from 'kysely';
+import { PRIVACY_POLICY_VERSION } from '../src/legal/privacy-policy';
 import { MAX_EMAILS_PER_DAY } from '../src/invitations/invitations.service';
 
 const NEW_PASSWORD = 'Nouveau-Motdepasse-2026';
@@ -28,7 +29,8 @@ describe('Employés : création et invitations', () => {
     expect(r.status).toBe(201);
     return { email, token: tokenOf(r.body.link) };
   };
-  const accept = (token: string, password = NEW_PASSWORD) => t.http.post('/invitations/accept').send({ token, password });
+  const accept = (token: string, password = NEW_PASSWORD, privacyPolicyVersion: string | undefined = PRIVACY_POLICY_VERSION) =>
+    t.http.post('/invitations/accept').send({ token, password, privacyPolicyVersion });
   const status = async (id: string) => (await t.get(`/employees/${id}`, owner)).body.status;
   const actions = async (s = owner) => (await t.db.withContext(s.ctx, (trx) =>
     trx.selectFrom('audit.audit_log').select(['action', 'details']).orderBy('id').execute()));
@@ -186,6 +188,19 @@ describe('Employés : création et invitations', () => {
       const login = await t.http.post('/auth/login').send({ email, password: PASSWORD });
       expect(login.body.status).toBe('company_selection_required');
       expect(login.body.companies).toHaveLength(2);
+    });
+
+    it('politique de confidentialité : la version lue est exigée, contrôlée et conservée', async () => {
+      const { token } = await inviteLink((await create()).id);
+      const shown = (await t.http.post('/invitations/preview').send({ token })).body.privacyPolicyVersion;
+      expect((await t.http.get('/legal/privacy-policy')).body.version).toBe(shown);
+      expect(result(await t.http.post('/invitations/accept').send({ token, password: NEW_PASSWORD }))).toEqual([400, 'validation_error']);
+      expect(result(await accept(token, NEW_PASSWORD, 'ancienne'))).toEqual([409, 'privacy_policy_changed']);
+      expect((await accept(token, NEW_PASSWORD, shown)).status).toBe(200);
+      expect(await asOwner('select privacy_policy_version as v from platform.invitation where company_id = $1 and accepted_at is not null', [owner.ctx.companyId]))
+        .toEqual([{ v: shown }]);
+      // La base refuse aussi l'ancien chemin, sans version.
+      await expect(t.db.withAuthFlow((trx) => sql`select * from platform.accept_invitation(''::bytea, null, 'x')`.execute(trx))).rejects.toMatchObject({ code: '42501' });
     });
 
     it('deux acceptations simultanées : une seule réussit', async () => {

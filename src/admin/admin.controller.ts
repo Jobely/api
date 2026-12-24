@@ -77,6 +77,16 @@ export class AdminCatalogController {
     return this.catalog.updateRegion(admin, id, dto);
   }
 
+  /** Argent reçu mais non affecté : à rembourser ou à régulariser à la main. */
+  @Get('payments/review')
+  paymentsToReview() { return this.catalog.paymentsToReview(); }
+
+  @Post('payments/review/:id/close')
+  @HttpCode(204)
+  async closeReview(@Admin() admin: AdminContext, @Param('id', UuidPipe) id: string): Promise<void> {
+    await this.catalog.closePaymentReview(admin, id);
+  }
+
   @Patch('settings')
   updateSettings(@Admin() admin: AdminContext, @Body() dto: UpdateSettingsDto) { return this.catalog.updateSettings(admin, dto); }
 }
