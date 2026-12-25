@@ -7,6 +7,7 @@ import { mapPgError } from '../common/pg-error';
 import { DbService, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
 import { lockEmployeeInScope } from '../employees/employee-scope';
+import { NotificationKind, notify, settleForAll } from '../notifications/notify';
 import type { AbsencesDto, PreviewLeaveDto, SubmitLeaveDto } from './dto/leave-request.dto';
 
 const MAX_REQUEST_DAYS = 731;
@@ -130,6 +131,9 @@ export class LeaveRequestsService {
       const detail = await this.detail(trx, ctx, rows[0].id);
       // Saisie pour un autre, ou absence que le propriétaire s'accorde : la trace est obligatoire.
       if (!own || (detail.status === 'approved' && !detail.declared)) await this.trace(trx, ctx, 'leave.record', detail, meta);
+      if (!own) await this.notifyLeave(trx, detail, 'leave.entered_for_you');
+      else if (detail.status === 'pending') await this.notifyLeave(trx, detail, 'leave.requested');
+      else if (detail.declared) await this.notifyLeave(trx, detail, 'leave.declared');
       return detail;
     });
   }
@@ -176,6 +180,8 @@ export class LeaveRequestsService {
   decide(ctx: RequestContext, id: string, approve: boolean, comment: string | undefined, meta: Meta): Promise<LeaveDetail> {
     return this.onRequest(ctx, id, meta, async (trx, own) => {
       await sql`select absence.decide_leave(${id}, ${approve}, ${comment ?? null})`.execute(trx);
+      await settleForAll(trx, 'leave.requested', id);
+      await this.notifyLeave(trx, await this.detail(trx, ctx, id), approve ? 'leave.approved' : 'leave.rejected');
       return own ? 'leave.self_decide' : undefined;
     }, 'leave.review');
   }
@@ -183,6 +189,10 @@ export class LeaveRequestsService {
   cancel(ctx: RequestContext, id: string, reason: string | undefined, meta: Meta): Promise<LeaveDetail> {
     return this.onRequest(ctx, id, meta, async (trx, own) => {
       await sql`select absence.cancel_leave(${id}, ${reason ?? null})`.execute(trx);
+      await settleForAll(trx, 'leave.requested', id);
+      const detail = await this.detail(trx, ctx, id);
+      // Absence que le propriétaire s'était accordée : personne n'avait été prévenu.
+      if (!own || detail.status === 'withdrawn' || detail.declared) await this.notifyLeave(trx, detail, own ? 'leave.withdrawn' : 'leave.cancelled');
       return own ? undefined : 'leave.cancel';
     });
   }
@@ -236,6 +246,14 @@ export class LeaveRequestsService {
     }).catch((e) => { throw mapPgError(e); });
     if (!result) throw apiError.resourceNotFound();
     return result;
+  }
+
+  /** Dates seulement : le type d'absence, parfois confidentiel, se lit dans la demande. */
+  private notifyLeave(trx: Trx, r: LeaveItem, kind: NotificationKind) {
+    const base = { kind, subjectId: r.id, data: { start: r.start, end: r.end } };
+    return ['leave.requested', 'leave.declared', 'leave.withdrawn'].includes(kind)
+      ? notify(trx, { ...base, to: { reviewersOf: r.employee.id, permission: 'leave.review' }, about: r.employee.id })
+      : notify(trx, { ...base, to: { employee: r.employee.id } });
   }
 
   private trace(trx: Trx, ctx: RequestContext, action: string, r: LeaveItem, meta: Meta) {

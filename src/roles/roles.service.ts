@@ -5,6 +5,7 @@ import { apiError } from '../common/api-error';
 import { DbService, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
 import { lockEmployeeInScope } from '../employees/employee-scope';
+import { notify } from '../notifications/notify';
 import { ASSIGNABLE_ROLES, AssignableRole } from './dto/roles.dto';
 
 export interface RoleHolders {
@@ -59,6 +60,7 @@ export class RolesService {
         action: 'roles.changed', resourceType: 'employee', resourceId: employeeId, ...meta,
         details: { added: added.join(','), removed: removed.join(',') },
       });
+      if (added.length > 0) await notify(trx, { to: { employee: employeeId }, kind: 'team.role_granted', data: { roles: added } });
       return this.load(trx);
     });
     if (!items) throw apiError.employeeNotFound();

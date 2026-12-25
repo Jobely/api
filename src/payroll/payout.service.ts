@@ -3,6 +3,7 @@ import { writeAudit } from '../audit/audit';
 import { apiError } from '../common/api-error';
 import type { Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
+import { notify, dropNotifications } from '../notifications/notify';
 import type { AddPayoutsDto } from './dto/payout.dto';
 import { monthStart } from './pay-engine';
 import { PayMonth, PayMonthService, PaySheet } from './pay-month.service';
@@ -38,6 +39,7 @@ export class PayoutService {
         await this.payouts.sync(trx, ctx, month, item.employeeId, amount === remaining ? 'paid' : 'partial');
         await writeAudit(trx, ctx, { action: 'payroll.payout.recorded', resourceType: 'employee', resourceId: item.employeeId, ...meta,
           details: { month, payout: id, paidOn: dto.paidOn, method: dto.method, partial: amount < remaining } });
+        await notify(trx, { to: { employee: item.employeeId }, kind: 'pay.payout', subjectId: id, data: { month } });
       }
       return this.pays.monthView(trx, ctx, month, company);
     });
@@ -55,6 +57,7 @@ export class PayoutService {
       const total = await this.total(trx, ctx, month, employeeId);
       await this.payouts.sync(trx, ctx, month, employeeId, settle(total, payouts.filter((p) => p.id !== id)).status);
       await writeAudit(trx, ctx, { action: 'payroll.payout.cancelled', resourceType: 'employee', resourceId: employeeId, ...meta, details: { month, payout: id } });
+      await dropNotifications(trx, 'pay.payout', id);
       return this.pays.sheetView(trx, ctx, month, employeeId, company);
     });
   }

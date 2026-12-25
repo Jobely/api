@@ -8,6 +8,7 @@ import { apiError } from '../common/api-error';
 import { fromMinor, toMinor } from '../common/money';
 import { DbService, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
+import { notify, readOwn } from '../notifications/notify';
 import type { AddPayExtraDto, PayrollSettingsDto, SeenPayDto, SetPayLineDto } from './dto/pay-month.dto';
 import { BLOCKING, contributionsOf, monthEnd, monthStart, PayAlert, PayInput, PayLine } from './pay-engine';
 import { inputContext, PaySources, PersonPay, sheetContext, totalContext } from './pay-sources';
@@ -154,6 +155,7 @@ export class PayMonthService {
     return this.decide(ctx, 'compensation.configure', month, seen, meta, async (trx, company, settings, pays, periodId) => {
       for (const pay of pays) await this.store(trx, ctx, month, periodId, pay, company, false);
       await writeAudit(trx, ctx, { action: 'payroll.month.prepared', resourceType: 'pay_period', resourceId: periodId, ...meta, details: { month, employees: pays.length } });
+      await notify(trx, { to: { holdersOf: 'payroll.validate' }, kind: 'pay.prepared', data: { month }, group: month });
     });
   }
 
@@ -170,7 +172,9 @@ export class PayMonthService {
         }
         await this.store(trx, ctx, month, periodId, pay, company, true, settings.fourEyes);
         await writeAudit(trx, ctx, { action: 'payroll.validated', resourceType: 'employee', resourceId: pay.person.id, ...meta, details: { month } });
+        await notify(trx, { to: { employee: pay.person.id }, kind: 'pay.validated', data: { month } });
       }
+      await readOwn(trx, ['pay.prepared'], { group: month });
     });
   }
 

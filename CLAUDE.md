@@ -9,7 +9,7 @@ source d'autorité pour toutes les opérations sensibles. Langue de travail avec
 - PostgreSQL 18, **Kysely 0.28** pour les requêtes typées, **node-pg-migrate** pour les migrations SQL
 - **Pas de Prisma** : le schéma utilise RLS, triggers, fonctions et 9 schémas SQL
 - Docker + **Railway** (API + Postgres), CI GitHub Actions, pnpm
-- Firebase : uniquement pour les notifications push (FCM) plus tard
+- Firebase : uniquement pour les notifications push (FCM), lot 2 du module notifications
 
 ## Règles non négociables
 1. **Isolation multi-entreprises par RLS PostgreSQL.** Toute requête passe par `DbService.withContext(ctx, …)`,
@@ -82,7 +82,7 @@ Offres (24/12/2026), identiques pour tous les pays : Basique 15 €/10, Startup 
 pour le moment. Mentions de facture : à confirmer.
 `billing.paid_period` est la seule source de vérité du payé ; seule `billing.settle_invoice` y écrit, uniquement via
 `billing.record_payment` (rôle `jobly_billing`), après relecture du paiement chez le prestataire. `DbService.withAdmin` est réservé à
-`src/admin`, `DbService.withBilling` à `src/payments`, `DbService.withScheduler` à `src/reminders` et au crédit des congés. `PAYMENT_PROVIDER=test` est refusé en production.
+`src/admin`, `DbService.withBilling` à `src/payments`, `DbService.withScheduler` à `src/reminders`, au crédit des congés et à l'effacement des notifications. `PAYMENT_PROVIDER=test` est refusé en production.
 FedaPay : XOF et mobile money uniquement (clients en euros non encaissables pour l'instant), frais à la charge de Jobely, pas de prélèvement automatique, clé `sk_live` exigée en
 production et `sk_sandbox` ailleurs.
 Politique de confidentialité servie et versionnée par l'API (brouillon à valider par un juriste) : l'invité doit cocher « J'ai lu ». L'écran web de l'espace admin viendra dans un projet séparé.
@@ -95,7 +95,7 @@ valident le responsable direct, les RH et le propriétaire ; confirmer ses propr
 clôture d'un mois terminé par le propriétaire ou les RH, refusée s'il reste des heures non validées ; réouverture par le propriétaire seul, avec motif. Hors module : heures supplémentaires, plannings, calcul de paie.
 La durée et l'historique ne s'écrivent que par l'ajout d'une ligne `worktime.time_entry_version` (déclencheur) ; une période ne change
 que par `worktime.close_month` / `reopen_month`. Prendre `worktime.lock_hours` avant de verrouiller une déclaration (sinon interblocage avec une clôture).
-Le rôle `team_leader` est posé et retiré par `src/employees/reporting-line.ts` uniquement, avec la ligne `org.reporting_line`. Pas encore de notification des heures renvoyées.
+Le rôle `team_leader` est posé et retiré par `src/employees/reporting-line.ts` uniquement, avec la ligne `org.reporting_line`.
 
 **Module congés** (branche `feature/conges`, partie de `feature/pointage`), plan validé en 3 lots : 1. types, jours fériés, soldes, crédit mensuel
 (fait, relié) ; 2. demander (congés, permissions, maladie déclarée sans justificatif), valider, absences de l'équipe (fait, relié) ; 3. fin d'année, départs,
@@ -105,7 +105,7 @@ Décisions : solde insuffisant = avertissement par défaut ; collègue déjà ab
 le responsable ne voit pas un type confidentiel ; report sans perte automatique (maximum possible, décidé à la main) ; aucun envoi de justificatif ; 2,5 jours par mois au Togo, à confirmer, en base.
 Le solde ne change que par l'ajout d'une ligne `absence.leave_ledger_entry` ; les crédits ne s'écrivent que par `absence.credit_leave`,
 les demandes que par `absence.submit_leave` / `decide_leave` / `cancel_leave`, les retraits de fin d'année que par `absence.limit_carry_over`,
-le solde d'un départ que par le déclencheur `absence.settle_departure` (à l'archivage). Verrouiller la fiche `hr.employee` avant une demande (sinon interblocage avec un départ). Codes SQL : JB05x. Pas encore de notification ni de permission en heures.
+le solde d'un départ que par le déclencheur `absence.settle_departure` (à l'archivage). Verrouiller la fiche `hr.employee` avant une demande (sinon interblocage avec un départ). Codes SQL : JB05x. Pas encore de permission en heures.
 
 **Module paie** (branche `feature/paie`, partie de `feature/conges`), plan validé en 4 lots : 1. responsabilités et rémunérations (fait, relié) ; 2. préparer et
 valider le mois (fait, relié) ; 3. cotisations (fait, relié) ; 4. versements, récapitulatif PDF, export comptable (fait, relié).
@@ -122,11 +122,18 @@ jamais de réouverture, l'écart est proposé sur un mois suivant (`adjust-AAAA-
 Versements : l'entreprise note ce qu'elle a déjà payé (`payroll.payout`, ajout seul, par `src/payroll/payouts.ts`), au plus le reste à verser ; une erreur s'annule avec motif, rien n'est effacé.
 PDF et CSV produits à la demande, jamais conservés, sans montant dans l'audit ; accès communs dans `src/payroll/payroll-scope.ts`. `pdfkit` reste en 0.20 (la 0.21 est ESM et casse Jest).
 
+**Module notifications** (branche `feature/notifications`, partie de `feature/paie`), plan validé en 3 lots : 1. dans l'application (fait, relié) ; 2. sur le téléphone
+(Firebase, FCM HTTP v1 ; Android d'abord, code iOS à compléter quand le compte Apple Developer existera) ; 3. choix de chacun par catégorie et rappels réglés par l'entreprise.
+Décisions : prévenir pour agir ou pour une décision, jamais pour ses propres actions ; jamais de montant, motif, type ni raison d'absence ; texte général sur l'écran verrouillé ;
+rien sur le téléphone entre 20 h et 7 h (heure de l'entreprise) ; rappels désactivés au départ ; pas d'e-mail en double ; lues effacées après 90 jours, toutes après un an.
+Toute écriture passe par `src/notifications/notify.ts`, dans la transaction de l'opération ; un nouvel événement s'ajoute au type `NotificationKind`, à la contrainte `notification_known_kind` et à l'application.
+Identifiant de l'application mobile : `com.jobely.app` (Android et iOS), définitif dès la première publication.
+
 ## À faire ensuite (ordre convenu)
 1. ~~Valider le déploiement Railway et relier `Jobely/api`~~ : fait.
 2. ~~Module **employés**~~ : fait, à fusionner avec les abonnements (sinon une entreprise bloquée ne peut pas s'abonner).
-3. **Abonnements/paiements** (4 lots faits ; prestataire définitif à choisir), puis heures (3 lots faits), puis congés (3 lots faits), puis paie (4 lots faits).
-4. App Flutter (branche `feature/api` de `Jobely/mobile`) : inscription, connexion, abonnement, paiement, invitations, heures (déclaration, contrôle, clôture), responsables, congés, responsabilités, rémunérations, paie du mois, cotisations, versements et documents reliés ;
+3. **Abonnements/paiements** (4 lots faits ; prestataire définitif à choisir), puis heures (3 lots faits), puis congés (3 lots faits), puis paie (4 lots faits), puis notifications (lot 1 fait).
+4. App Flutter (branche `feature/api` de `Jobely/mobile`) : inscription, connexion, abonnement, paiement, invitations, heures (déclaration, contrôle, clôture), responsables, congés, responsabilités, rémunérations, paie du mois, cotisations, versements et documents, notifications reliés ;
    chaque nouveau module d'API est à y relier (codes d'erreur stables : `invalid_credentials`,
    `rate_limited`, `email_unavailable`, `session_revoked`, `validation_error`… à mapper sur `AppFailureType`).
 

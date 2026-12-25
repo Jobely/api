@@ -6,6 +6,7 @@ import { apiError } from '../common/api-error';
 import { mapPgError } from '../common/pg-error';
 import { DbService, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
+import { notify } from '../notifications/notify';
 import type { CreateEmployeeDto } from './dto/create-employee.dto';
 import type { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { lockEmployeeInScope } from './employee-scope';
@@ -260,6 +261,10 @@ export class EmployeesService {
       await writeAudit(trx, ctx, {
         action: 'employee.manager_changed', resourceType: 'employee', resourceId: id, ...meta, details: { from: previous, to: managerId },
       });
+      if (managerId) {
+        await notify(trx, { to: { employee: id }, kind: 'team.manager_changed', about: managerId });
+        await notify(trx, { to: { employee: managerId }, kind: 'team.member_assigned', about: id });
+      }
       return this.detailAfterWrite(trx, ctx, id);
     }).catch((e) => { throw mapPgError(e); });
     if (!detail) throw apiError.employeeNotFound();

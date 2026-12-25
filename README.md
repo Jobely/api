@@ -157,7 +157,7 @@ Plan validé en 3 lots : 1. déclarer (fait) ; 2. valider et nommer un responsab
 - **Rouvrir** des heures confirmées = demander une correction ou contester ; la durée retenue est effacée jusqu'à la confirmation suivante.
 - `own`, `editable`, `canConfirm` et `canContest` sont calculés par le serveur : l'application n'affiche que les actions possibles.
 - **Garanti par la base** (migration 025) : transitions, interdiction de l'auto-contrôle, auteur et date de confirmation.
-- Limite : pas encore de notification ; les heures renvoyées apparaissent dans « À traiter » sur l'accueil.
+- Les heures renvoyées apparaissent dans « À traiter » sur l'accueil et dans les notifications.
 
 ### Clôture mensuelle
 - **Clôturer** : propriétaire ou RH, avec un droit sur **toute l'entreprise** (un RH limité à un département est refusé). Seulement un mois terminé, à l'heure de l'entreprise (409 `period_not_ended`), et tout le mois ou rien : une seule déclaration non confirmée suffit à refuser (409 `period_has_pending`), même ramenée à 0 h.
@@ -192,7 +192,7 @@ Plan validé en 3 lots : 1. types, jours fériés, soldes (fait) ; 2. demander, 
 - **Fin d'année** : tout solde est reporté d'office, sans écriture ni tâche automatique. Les RH ou le propriétaire peuvent fixer un maximum et choisir à qui il s'applique (`absence.limit_carry_over`, motif visible, audit) ; seulement une fois l'année finie et décembre crédité, sans jamais retirer plus que le solde actuel. La légalité d'un tel retrait est **à vérifier par l'entreprise**.
 - **Départ** (archivage) : la base solde les congés dans la même transaction (`absence.settle_departure`, déclencheur sur `hr.employee`) : dernier mois au prorata, crédit reçu pour des jours d'après le départ retiré, demandes en attente et absences suivantes annulées, jours rendus. `GET /employees/:id/departure` montre le résultat avant. Le solde final reste corrigeable, par exemple une fois payé. Réintégration le mois même : le solde d'avant revient ; plus tard, le solde de départ reste. Les absences annulées ne reviennent pas.
 - **Récapitulatif du mois** (`GET /time-periods/:month`) : jours d'absence de chacun par type, demandes en attente, absences changées depuis la clôture. Rien de cela n'empêche de clôturer, ni de saisir une absence dans un mois clôturé (avertissement).
-- **Limites connues** : pas de notification ; listes limitées aux 100 dernières demandes ; un collaborateur réintégré en cours de mois est crédité du mois entier (à corriger à la main).
+- **Limites connues** : listes limitées aux 100 dernières demandes ; un collaborateur réintégré en cours de mois est crédité du mois entier (à corriger à la main).
 
 ## Paie
 Principe : Jobely prépare et calcule, une personne autorisée valide, **l'entreprise paie elle-même**. Rien n'est imposé : une entreprise sans salarié ou avec des bénévoles laisse les rémunérations vides.
@@ -243,6 +243,24 @@ Jobely n'envoie pas d'argent : l'entreprise note ce qu'elle a déjà versé. Rie
 - **Routes** : `POST …/months/:month/payouts`, `POST …/employees/:id/payouts/:id/cancel`, `GET …/employees/:id/recap`, `GET /payroll/mine/:month/recap`, `GET …/months/:month/export`. Codes : `pay_not_validated`, `payment_changed`, `payout_cancelled`, `nothing_to_export` (409).
 - `pdfkit` reste en 0.20 : la 0.21 dépend de modules ESM que Jest ne charge pas. Police Inter (licence OFL) dans `src/payroll/fonts`.
 - **Non couvert** : versement des cotisations aux caisses, déclarations, bulletin de paie légal.
+
+## Notifications
+Prévenir quelqu'un quand il doit agir ou quand une décision le concerne, jamais pour ses propres actions. Lot 1 : dans l'application ; à venir : sur le téléphone (Firebase), puis choix de chacun et rappels.
+
+| Qui | Quand |
+|---|---|
+| Responsable direct, sinon tous ceux qui ont le droit de valider | heures à valider (une seule notification tant qu'elle n'est pas lue), absence demandée, déclarée ou retirée |
+| Collaborateur | heures contestées, à corriger, saisies ou modifiées pour lui ; absence acceptée, refusée, annulée ou saisie pour lui ; paie validée, versement noté ; nouveau responsable, nouvelle responsabilité |
+| Nouveau responsable | une personne lui est confiée |
+| Finance et propriétaire | paies signalées prêtes |
+| Propriétaire et RH | invitation acceptée |
+
+- **Contenu** : dates, mois et responsabilités seulement (contrainte SQL `notification_payload_keys`) ; jamais de montant, de motif, de type ni de raison d'absence. Le texte est écrit par l'application ; un `kind` inconnu y a un texte général.
+- **Écriture** : `src/notifications/notify.ts`, dans la transaction de l'opération : une opération annulée ne prévient personne. L'invitation acceptée passe par un déclencheur SQL.
+- **Lecture** : chacun les siennes (RLS sur l'appartenance), y compris pour le propriétaire de l'entreprise.
+- Une demande d'absence traitée devient lue pour toutes les personnes prévenues ; un versement annulé retire sa notification.
+- **Effacement** quotidien : lues depuis 90 jours, et toutes après un an. L'historique officiel reste dans chaque module.
+- **Routes** (connexion seule) : `GET /notifications?unread=&cursor=&limit=`, `GET /notifications/unread`, `POST /notifications/:id/read`, `POST /notifications/read-all` (`lastId` : la plus récente affichée ; ce qui arrive ensuite reste non lu).
 
 ## Paiement
 - **Page hébergée par le prestataire** : ni l'application ni l'API ne voient un numéro de carte. `POST /subscription/invoices/:id/pay` renvoie l'adresse à ouvrir dans le navigateur ; un double clic ou une reprise rendent la même page.

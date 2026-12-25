@@ -8,12 +8,14 @@ import { mapPgError } from '../common/pg-error';
 import { DbService, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
 import { lockEmployeeInScope } from '../employees/employee-scope';
+import { notify, readOwn } from '../notifications/notify';
 import type { CancelTimeEntryDto, CorrectTimeEntryDto, DeclareTimeEntryDto, ListTimeEntriesDto, ReviewListDto } from './dto/time-entry.dto';
 
 /** Règles validées avec l'entreprise : 31 jours en arrière (sauf RH et propriétaire pour un autre), 16 heures d'amplitude (aussi imposées par la base). */
 const MAX_DAYS_BACK = 31;
 const MAX_SPAN_MINUTES = 16 * 60;
 const MAX_LIST_DAYS = 62;
+const HOURS_GROUP = 'hours';
 
 type TimeEntryStatus = 'submitted' | 'confirmed' | 'disputed' | 'correction_requested' | 'corrected' | 'closed';
 
@@ -134,6 +136,7 @@ export class TimeEntriesService {
         values (${ctx.companyId}, ${id}, ${employeeId}, ${dto.date}::date, ${bounds.startedAt}, ${bounds.endedAt})`.execute(trx);
       await this.addVersion(trx, ctx, { id, version: 1, timezone, onBehalf, ...bounds, ...dto });
       if (onBehalf) await this.auditOnBehalf(trx, ctx, 'time_entry.declare', id, employeeId, meta);
+      await this.notifyHours(trx, { id, employeeId, date: dto.date }, onBehalf ? 'hours.entered_for_you' : null);
       return this.detail(trx, ctx, id);
     }).catch((e) => { throw mapPgError(e); });
     if (entry === 'denied') throw apiError.permissionDenied();
@@ -188,6 +191,10 @@ export class TimeEntriesService {
       if (entry.version !== dto.version) throw apiError.timeEntryChanged();
       if (entry.status === status) throw apiError.timeEntryNotEditable();
       await this.setStatus(trx, ctx, entry, status, status, dto.reason ?? null);
+      await readOwn(trx, ['hours.to_review'], { group: HOURS_GROUP });
+      if (status !== 'confirmed') {
+        await notify(trx, { to: { employee: entry.employee_id }, kind: `hours.${status}`, subjectId: id, data: { date: entry.work_date } });
+      }
       // Seul le propriétaire passe ici pour ses heures ou celles qu'il a saisies : la trace est obligatoire.
       if (status === 'confirmed' && entry.self_controlled) {
         await writeAudit(trx, ctx, { action: 'time_entry.self_confirm', resourceType: 'time_entry', resourceId: id, ...meta, details: { employeeId: entry.employee_id } });
@@ -244,6 +251,13 @@ export class TimeEntriesService {
       and not exists (select 1 from worktime.time_period tp where tp.status = 'closed' and tp.period @> e.work_date)`;
   }
 
+  /** Heures à contrôler ; et, si quelqu'un d'autre les a saisies, le collaborateur. Regroupées : plusieurs jours se saisissent d'affilée. */
+  private async notifyHours(trx: Trx, e: { id: string; employeeId: string; date: string }, own: 'hours.entered_for_you' | 'hours.changed_for_you' | null) {
+    const data = { date: e.date };
+    await notify(trx, { to: { reviewersOf: e.employeeId, permission: 'attendance.approve' }, kind: 'hours.to_review', about: e.employeeId, subjectId: e.id, data, group: HOURS_GROUP });
+    if (own) await notify(trx, { to: { employee: e.employeeId }, kind: own, subjectId: e.id, data, group: HOURS_GROUP });
+  }
+
   private async setStatus(trx: Trx, ctx: RequestContext, entry: LockedEntry, status: TimeEntryStatus, event: string, comment: string | null) {
     await sql`update worktime.time_entry set status = ${status} where id = ${entry.id}`.execute(trx);
     await sql`insert into worktime.time_entry_event (company_id, time_entry_id, event_type, version_no, actor_membership_id, comment)
@@ -265,6 +279,8 @@ export class TimeEntriesService {
       }
       if (entry.version !== version) throw apiError.timeEntryChanged();
       await write(trx, entry, onBehalf);
+      if (!onBehalf) await readOwn(trx, ['hours.disputed', 'hours.correction_requested'], { subjectId: id });
+      await this.notifyHours(trx, { id, employeeId: entry.employee_id, date: entry.work_date }, onBehalf ? 'hours.changed_for_you' : null);
       if (onBehalf) await this.auditOnBehalf(trx, ctx, action, id, entry.employee_id, meta);
       return this.detail(trx, ctx, id);
     }).catch((e) => { throw mapPgError(e); });

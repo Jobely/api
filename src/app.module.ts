@@ -12,6 +12,7 @@ import { LegalController } from './legal/legal.controller';
 import { InvitationsModule } from './invitations/invitations.module';
 import { LeaveModule } from './leave/leave.module';
 import { MeModule } from './me/me.module';
+import { NotificationsModule } from './notifications/notifications.module';
 import { PayrollModule } from './payroll/payroll.module';
 import { ReferenceController } from './reference/reference.controller';
 import { RemindersModule } from './reminders/reminders.module';
@@ -43,6 +44,7 @@ import { TimePeriodsModule } from './time-periods/time-periods.module';
     RolesModule,
     PayrollModule,
     RemindersModule,
+    NotificationsModule,
   ],
   controllers: [HealthController, LegalController, ReferenceController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
