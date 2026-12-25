@@ -133,11 +133,16 @@ Choix de chacun : une catégorie coupée ne sonne plus mais reste dans l'applica
 `platform.send_reminders`, jours ouvrés seulement, une fois par jour ; un rappel ne bloque rien ; un réglage ne s'écrit que par `platform.set_reminders`.
 Identifiant de l'application mobile : `com.jobely.app` (Android et iOS), définitif dès la première publication.
 
+**Module compte** (branche `feature/compte`, partie de `feature/notifications`), plan validé en 3 lots : 1. mot de passe oublié (fait, relié) ; 2. vérification de l'e-mail ; 3. changer d'adresse.
+Décisions : code à 6 chiffres par e-mail (15 min, 5 essais, usage unique) ; aucune réponse ne révèle si un compte existe ; toutes les sessions sont fermées et la personne est prévenue après un changement ;
+sans e-mail vérifié, seul l'envoi d'invitations **par e-mail** est bloqué (partage du lien, paiement et tout le reste restent ouverts). Demandes écrites par les fonctions `platform.*_password_reset` seulement.
+Montants affichés : francs, dirham et dinars toujours après le montant, sinon la langue décide (`src/payroll/pay-labels.ts` et `lib/core/utils/formatters.dart`, à garder identiques).
+
 ## À faire ensuite (ordre convenu)
 1. ~~Valider le déploiement Railway et relier `Jobely/api`~~ : fait.
 2. ~~Module **employés**~~ : fait, à fusionner avec les abonnements (sinon une entreprise bloquée ne peut pas s'abonner).
-3. **Abonnements/paiements** (4 lots faits ; prestataire définitif à choisir), puis heures (3 lots faits), puis congés (3 lots faits), puis paie (4 lots faits), puis notifications (3 lots faits).
-4. App Flutter (branche `feature/api` de `Jobely/mobile`) : inscription, connexion, abonnement, paiement, invitations, heures (déclaration, contrôle, clôture), responsables, congés, responsabilités, rémunérations, paie du mois, cotisations, versements et documents, notifications, préférences et rappels reliés ;
+3. **Abonnements/paiements** (4 lots faits ; prestataire définitif à choisir), puis heures (3 lots faits), puis congés (3 lots faits), puis paie (4 lots faits), puis notifications (3 lots faits), puis compte (lot 1 fait).
+4. App Flutter (branche `feature/api` de `Jobely/mobile`) : inscription, connexion, abonnement, paiement, invitations, heures (déclaration, contrôle, clôture), responsables, congés, responsabilités, rémunérations, paie du mois, cotisations, versements et documents, notifications, préférences et rappels, mot de passe oublié reliés ;
    chaque nouveau module d'API est à y relier (codes d'erreur stables : `invalid_credentials`,
    `rate_limited`, `email_unavailable`, `session_revoked`, `validation_error`… à mapper sur `AppFailureType`).
 

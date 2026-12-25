@@ -36,6 +36,19 @@ export class ChangePasswordDto {
   @ApiProperty() @IsString() @MinLength(12) @MaxLength(128) @Matches(/[A-Z]/) @Matches(/[0-9]/) newPassword: string;
 }
 
+export class RequestPasswordResetDto {
+  @ApiProperty() @Transform(trimLower) @IsEmail() @MaxLength(254) email: string;
+}
+
+export class VerifyPasswordResetDto extends RequestPasswordResetDto {
+  @ApiProperty({ example: '042917' }) @IsString() @Matches(/^[0-9]{6}$/) code: string;
+}
+
+export class CompletePasswordResetDto {
+  @ApiProperty() @IsString() @MinLength(20) @MaxLength(200) resetToken: string;
+  @ApiProperty() @IsString() @MinLength(12) @MaxLength(128) @Matches(/[A-Z]/) @Matches(/[0-9]/) newPassword: string;
+}
+
 export class ConfirmPasswordDto {
   @ApiProperty() @IsString() @MinLength(1) @MaxLength(128) password: string;
 }

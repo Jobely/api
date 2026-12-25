@@ -3,15 +3,18 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { RequestContext } from '../database/request-context';
 import { AuthService, ClientMeta } from './auth.service';
-import { ChangePasswordDto, ConfirmPasswordDto, LoginDto, RefreshDto, RegisterCompanyDto } from './dto/auth.dto';
+import {
+  ChangePasswordDto, CompletePasswordResetDto, ConfirmPasswordDto, LoginDto, RefreshDto, RegisterCompanyDto, RequestPasswordResetDto, VerifyPasswordResetDto,
+} from './dto/auth.dto';
 import { Auth, JwtAuthGuard } from './jwt-auth.guard';
+import { PasswordResetService } from './password-reset.service';
 
 const meta = (ip: string, ua?: string, label?: string): ClientMeta => ({ ip, userAgent: ua, deviceLabel: label });
 
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(private readonly auth: AuthService, private readonly reset: PasswordResetService) {}
 
   @Post('register-company')
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
@@ -34,6 +37,28 @@ export class AuthController {
   refresh(@Body() dto: RefreshDto, @Ip() ip: string,
     @Headers('user-agent') ua?: string, @Headers('x-device-label') label?: string) {
     return this.auth.refresh(dto, meta(ip, ua, label));
+  }
+
+  /** Même réponse que l'adresse ait un compte ou non. */
+  @Post('password-reset')
+  @HttpCode(204)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  async requestPasswordReset(@Body() dto: RequestPasswordResetDto): Promise<void> {
+    await this.reset.request(dto);
+  }
+
+  @Post('password-reset/verify')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  verifyPasswordReset(@Body() dto: VerifyPasswordResetDto) {
+    return this.reset.verify(dto);
+  }
+
+  @Post('password-reset/complete')
+  @HttpCode(204)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async completePasswordReset(@Body() dto: CompletePasswordResetDto, @Ip() ip: string, @Headers('user-agent') ua?: string): Promise<void> {
+    await this.reset.complete(dto, meta(ip, ua));
   }
 
   @Post('logout')

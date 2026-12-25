@@ -140,6 +140,14 @@ E-mails envoyés par `src/reminders` à chaque membre actif ayant `subscriptions
 
 Brevo : l'expéditeur doit être validé, et le blocage des adresses IP inconnues désactivé (*Security → Authorized IPs*), car l'adresse sortante de Railway peut changer.
 
+## Mot de passe oublié
+Trois étapes : `POST /auth/password-reset` (adresse → code à 6 chiffres par e-mail), `…/verify` (code → jeton à usage unique), `…/complete` (jeton + nouveau mot de passe).
+- **Rien ne révèle qui a un compte** : mêmes réponses, mêmes limites et mêmes essais pour une adresse inconnue ; l'e-mail part après la réponse. Une panne d'envoi est donc journalisée (sans adresse ni code), pas signalée ; seul un envoi non configuré répond 503 `email_not_configured`.
+- **Limites, tenues par la base** (`platform.password_reset`, migration 037) : code valable 15 minutes, 5 essais, seul le dernier compte ; 5 demandes par heure et 10 par jour et par adresse (429 `rate_limited`) ; jeton valable 15 minutes. Adresse, code et jeton sont gardés hachés ; tout est effacé après un jour. L'API n'a accès à la table que par quatre fonctions.
+- **Au changement** : toutes les sessions sont fermées dans toutes les entreprises, le compte est déverrouillé, l'adresse est marquée vérifiée, un e-mail prévient la personne, et chaque entreprise en garde la trace (`account.credentials_reset`).
+- Un mot de passe provisoire, même expiré, peut être remplacé ainsi, mais pas conservé. Codes : `code_invalid`, `code_expired` (400).
+- Changer `JWT_ACCESS_SECRET` annule les codes en cours (il sert de clé de hachage).
+
 ## Heures
 Plan validé en 3 lots : 1. déclarer (fait) ; 2. valider et nommer un responsable (fait) ; 3. clôturer le mois (fait).
 - **Saisie** : jour, début, fin, pause, après coup. Heures locales du fuseau de l'établissement, sinon de l'entreprise. Une fin avant le début est celle du lendemain ; la déclaration reste rattachée au jour de début. Durée calculée par le serveur, changements d'heure compris.
@@ -404,6 +412,7 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 | GET | `/leave/requests/:id` | Détail et historique |
 | POST | `/leave/requests/:id/approve`, `/reject`, `/cancel` | Accorde, refuse (motif), retire ou annule (motif après accord) |
 | GET | `/leave/absences?from=&to=` | Absences accordées de l'équipe, 92 jours au plus |
+| POST | `/auth/password-reset`, `/auth/password-reset/verify`, `/auth/password-reset/complete` | Mot de passe oublié : demander un code (`email`), le vérifier (`email`, `code` → `resetToken`), choisir le mot de passe (`resetToken`, `newPassword`) |
 | POST | `/auth/confirm-password` | Confirme le mot de passe avant une action sensible (10 minutes) |
 | GET | `/roles` | Responsables RH, paie et finance (`roles.assign`) |
 | PUT | `/roles/employees/:id` | Fixe les responsabilités d'une personne |
