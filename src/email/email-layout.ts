@@ -26,6 +26,12 @@ ${p.body}
 export const emailParagraph = (text: string) =>
   `<p style="margin:0 0 24px;font-size:16px;line-height:25px;color:#344054">${escapeHtml(text)}</p>`;
 
+/** Code à recopier, en grand. Ne jamais le mettre dans l'objet : il s'afficherait sur un écran verrouillé. */
+export const emailCode = (code: string) =>
+  `<p style="margin:0 0 24px;padding:18px 0;background:#eef2ff;border-radius:14px;text-align:center;font-size:32px;line-height:40px;font-weight:700;letter-spacing:8px;color:#4f46e5">${escapeHtml(code)}</p>`;
+
+export const CODE_LIMITS = 'Il est valable 15 minutes et ne sert qu\'une fois. Ne le donnez à personne : Jobely ne vous le demandera jamais.';
+
 export const emailSteps = (steps: string[]) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
 ${steps.map((text, i) => `<tr>
 <td width="40" valign="top" style="padding:0 0 14px"><div style="width:28px;height:28px;line-height:28px;border-radius:14px;background:#eef2ff;color:#4f46e5;font-weight:700;font-size:14px;text-align:center">${i + 1}</div></td>

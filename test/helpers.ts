@@ -69,13 +69,16 @@ export async function createTestApp(controllers: Type[] = []) {
     patch: (path: string, s: Session, body: object) => http.patch(path).set('Authorization', `Bearer ${s.token}`).send(body),
     del: (path: string, s: Session) => http.delete(path).set('Authorization', `Bearer ${s.token}`),
 
-    async registerCompany(): Promise<Session> {
+    /** Le propriétaire a déjà prouvé son adresse, sauf demande contraire. */
+    async registerCompany({ verified = true } = {}): Promise<Session> {
       const r = await http.post('/auth/register-company').send({
         legalName: 'Atelier SARL', displayName: 'Atelier', countryCode: 'TG', currency: 'XOF', timezone: 'Africa/Lome',
         ownerFirstName: 'Amina', ownerLastName: 'Koffi', email: `owner${uniq()}@demo.test`, password: PASSWORD,
       });
       expect(r.status).toBe(201);
-      return session(r.body.accessToken);
+      const s = session(r.body.accessToken);
+      if (verified) await asOwner('update platform.user_account set email_verified_at = now() where id = $1', [s.ctx.userId]);
+      return s;
     },
 
     /** Ajoute un membre actif avec un rôle système, puis le connecte. */

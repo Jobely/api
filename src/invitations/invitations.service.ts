@@ -61,6 +61,7 @@ export class InvitationsService {
       const employee = await lockEmployeeInScope(trx, ctx, employeeId, 'employees.create', meta);
       if (!employee) return null;
       if (employee.status === 'archived') throw apiError.employeeArchived();
+      if (dto.delivery === 'email') await this.assertVerifiedSender(trx, ctx);
       let email = dto.email ?? employee.work_email;
       if (employee.membership_id) {
         // Déjà membre : seulement s'il n'a jamais choisi son mot de passe, et à l'adresse de son compte.
@@ -215,6 +216,12 @@ export class InvitationsService {
     } catch (e) {
       this.logger.error(`Invitation non envoyée et non annulée (${(e as Error).name})`);
     }
+  }
+
+  /** Jobely n'écrit à des tiers qu'au nom de quelqu'un dont l'adresse est prouvée. */
+  private async assertVerifiedSender(trx: Trx, ctx: RequestContext): Promise<void> {
+    const { rows } = await sql`select 1 from platform.user_account where id = ${ctx.userId} and email_verified_at is not null`.execute(trx);
+    if (rows.length === 0) throw apiError.emailNotVerified();
   }
 
   private async reactivate(trx: Trx, employeeId: string): Promise<void> {

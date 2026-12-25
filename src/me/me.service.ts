@@ -10,7 +10,7 @@ export class MeService {
   /** Profil de session : alimente AppSession côté Flutter (permissions = masquage d'UI uniquement). */
   async getProfile(ctx: RequestContext) {
     return this.db.withContext(ctx, async (trx) => {
-      const user = await trx.selectFrom('platform.user_account').select(['id', 'email', 'locale', 'temporary_password_expires_at']).where('id', '=', ctx.userId).executeTakeFirstOrThrow();
+      const user = await trx.selectFrom('platform.user_account').select(['id', 'email', 'locale', 'email_verified_at', 'temporary_password_expires_at']).where('id', '=', ctx.userId).executeTakeFirstOrThrow();
       const company = await trx.selectFrom('platform.company')
         .select(['id', 'legal_name', 'display_name', 'country_code', 'default_currency', 'default_timezone'])
         .where('id', '=', ctx.companyId).executeTakeFirstOrThrow();
@@ -22,7 +22,7 @@ export class MeService {
       const access = await sql<{ active: boolean }>`select billing.has_active_access(${ctx.companyId}) as active`.execute(trx);
 
       return {
-        user: { id: user.id, email: user.email, locale: user.locale },
+        user: { id: user.id, email: user.email, locale: user.locale, emailVerified: user.email_verified_at !== null },
         company: {
           id: company.id, legalName: company.legal_name, displayName: company.display_name,
           countryCode: company.country_code, currency: company.default_currency, timezone: company.default_timezone,

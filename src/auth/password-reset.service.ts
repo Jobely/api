@@ -1,12 +1,12 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import * as argon2 from 'argon2';
-import { createHmac, randomInt } from 'crypto';
 import { sql } from 'kysely';
 import { apiError } from '../common/api-error';
 import { APP_ENV } from '../config/config.module';
 import type { AppEnv } from '../config/env';
 import { DbService } from '../database/db.service';
 import { EmailSender } from '../email/email-sender';
+import { accountHash, newAccountCode } from './account-code';
 import type { ClientMeta } from './auth.service';
 import type { CompletePasswordResetDto, RequestPasswordResetDto, VerifyPasswordResetDto } from './dto/auth.dto';
 import { passwordChangedEmail, resetCodeEmail } from './password-reset-email';
@@ -29,7 +29,7 @@ export class PasswordResetService {
 
   async request(dto: RequestPasswordResetDto): Promise<void> {
     if (!this.mailer.configured) throw apiError.notConfigured('email_not_configured');
-    const code = String(randomInt(1_000_000)).padStart(6, '0');
+    const code = newAccountCode();
     const { rows: [r] } = await this.db.withAuthFlow((trx) => sql<{ limited: boolean; email: string | null; firstName: string | null }>`
       select o_limited as limited, o_email as email, o_first_name as "firstName"
       from platform.request_password_reset(${this.hash('address', dto.email)}, ${dto.email}, ${this.hash('code', dto.email, code)})`.execute(trx));
@@ -62,9 +62,8 @@ export class PasswordResetService {
     this.sendLater({ to: { email: done.email, name: done.firstName ?? undefined }, ...passwordChangedEmail(done.firstName) });
   }
 
-  /** Haché avec une clé du serveur : ni l'adresse ni un code à 6 chiffres ne se retrouvent depuis la base seule. */
   private hash(...parts: string[]): Buffer {
-    return createHmac('sha256', this.env.jwtAccessSecret).update(['password-reset', ...parts].join('\n')).digest();
+    return accountHash(this.env, 'password-reset', ...parts);
   }
 
   private sendLater(message: Parameters<EmailSender['send']>[0]): void {

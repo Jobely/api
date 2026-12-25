@@ -47,5 +47,7 @@ export const apiError = {
   resourceNotFound: () => new NotFoundException({ code: 'not_found', message: 'Élément introuvable.' }),
   conflict: (code: string, message: string) => new ConflictException({ code, message }),
   invalidField: (field: string, rule: string) => new BadRequestException({ code: 'validation_error', message: 'Données invalides.', fields: [{ field, rules: [rule] }] }),
+  emailNotVerified: () => new ForbiddenException({ code: 'email_not_verified', message: 'Confirmez votre adresse e-mail avant d\'envoyer une invitation, ou partagez un lien.' }),
+  emailSendFailed: () => new BadGatewayException({ code: 'email_send_failed', message: 'L\'e-mail n\'a pas pu être envoyé.' }),
   emailUnavailable: () => new ConflictException({ code: 'email_unavailable', message: 'Adresse indisponible.' }),
 };

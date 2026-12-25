@@ -148,6 +148,13 @@ Trois étapes : `POST /auth/password-reset` (adresse → code à 6 chiffres par 
 - Un mot de passe provisoire, même expiré, peut être remplacé ainsi, mais pas conservé. Codes : `code_invalid`, `code_expired` (400).
 - Changer `JWT_ACCESS_SECRET` annule les codes en cours (il sert de clé de hachage).
 
+## Vérification de l'adresse e-mail
+- **Principe** : le compte est actif dès l'inscription. L'application propose ensuite de confirmer l'adresse par un code à 6 chiffres (« Plus tard » possible), puis le rappelle sur l'accueil. `GET /me` donne `user.emailVerified`.
+- **Seul blocage** : sans adresse vérifiée, inviter **par e-mail** répond 403 `email_not_verified`, pour que Jobely n'écrive pas à des tiers au nom de n'importe qui. Partager le lien, payer et tout le reste restent ouverts.
+- **Déjà vérifiés** : invité par e-mail, ou mot de passe oublié réinitialisé par code. Les autres comptes existants voient le rappel.
+- **Adresse mal saisie** : `POST /me/email/code` avec `email` (mot de passe confirmé depuis moins de 10 minutes, sinon 403 `password_confirmation_required`). L'ancienne adresse reste celle du compte tant que le code n'est pas saisi ; ensuite la connexion suit, la fiche aussi si elle portait la même adresse, et les codes de mot de passe envoyés à l'ancienne sont annulés. Réservé aux adresses non vérifiées (409 `email_already_verified` sinon).
+- **Limites, tenues par la base** (migration 038) : code valable 15 minutes, 5 essais ; 5 envois par heure et 10 par jour, par personne et par adresse visée. Un envoi refusé par le prestataire ne compte pas (502 `email_send_failed`).
+
 ## Heures
 Plan validé en 3 lots : 1. déclarer (fait) ; 2. valider et nommer un responsable (fait) ; 3. clôturer le mois (fait).
 - **Saisie** : jour, début, fin, pause, après coup. Heures locales du fuseau de l'établissement, sinon de l'entreprise. Une fin avant le début est celle du lendemain ; la déclaration reste rattachée au jour de début. Durée calculée par le serveur, changements d'heure compris.
@@ -413,6 +420,7 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 | POST | `/leave/requests/:id/approve`, `/reject`, `/cancel` | Accorde, refuse (motif), retire ou annule (motif après accord) |
 | GET | `/leave/absences?from=&to=` | Absences accordées de l'équipe, 92 jours au plus |
 | POST | `/auth/password-reset`, `/auth/password-reset/verify`, `/auth/password-reset/complete` | Mot de passe oublié : demander un code (`email`), le vérifier (`email`, `code` → `resetToken`), choisir le mot de passe (`resetToken`, `newPassword`) |
+| POST | `/me/email/code`, `/me/email/verify` | Vérifier son adresse : envoyer un code (`email` facultatif pour corriger l'adresse), le saisir (`code`) |
 | POST | `/auth/confirm-password` | Confirme le mot de passe avant une action sensible (10 minutes) |
 | GET | `/roles` | Responsables RH, paie et finance (`roles.assign`) |
 | PUT | `/roles/employees/:id` | Fixe les responsabilités d'une personne |
@@ -460,6 +468,6 @@ curl -X POST $URL/auth/register-company -H 'content-type: application/json' -d '
 
 ## Décisions et limites connues
 - **Ajouts au schéma v0.1** : migration 013 (fonctions `find_session_by_refresh_hash`, `revoke_session_family`, nécessaires au refresh car la RLS de `device_session` exige l'utilisateur) ; migration 014 (rôle `jobly_api`).
-- **À faire avant la production** : vérification d'e-mail (le compte est actif dès l'inscription), MFA (TOTP), événements de connexion dans `audit.audit_log`, double refresh simultané (un second appel concurrent est traité comme une réutilisation et révoque la session), sauvegardes Railway et plan de restauration.
+- **À faire avant la production** : MFA (TOTP), événements de connexion dans `audit.audit_log`, double refresh simultané (un second appel concurrent est traité comme une réutilisation et révoque la session), sauvegardes Railway et plan de restauration.
 - NestJS est fixé en v11 et Kysely en 0.28 (versions CommonJS compatibles Jest) ; TypeScript en 6.x (exigé par le CLI Nest).
 - Le port/hôte écoute sur `0.0.0.0`, `trust proxy` activé (proxy Railway).

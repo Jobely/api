@@ -37,7 +37,7 @@ describe('Mot de passe oublié', () => {
       from platform.user_account u where u.id = r.user_id and u.email = $1`, [email, minutes]);
 
   it('code, nouveau mot de passe, connexion : toutes les sessions sont fermées et la personne est prévenue', async () => {
-    const owner = await t.registerCompany();
+    const owner = await t.registerCompany({ verified: false });
     const email = await emailOf(owner);
     const second = t.session((await login(email, PASSWORD)).body.accessToken);
     const stranger = await t.registerCompany();
