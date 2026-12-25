@@ -12,6 +12,7 @@ export const apiError = {
   accountNotActive: () => new ForbiddenException({ code: 'account_not_active', message: 'Compte non actif.' }),
   passwordChangeRequired: () => new ForbiddenException({ code: 'password_change_required', message: 'Choisissez votre mot de passe avant de continuer.' }),
   temporaryPasswordExpired: () => new ForbiddenException({ code: 'temporary_password_expired', message: 'Mot de passe provisoire expiré.' }),
+  passwordConfirmationRequired: () => new ForbiddenException({ code: 'password_confirmation_required', message: 'Confirmez votre mot de passe pour continuer.' }),
   currentPasswordInvalid: () => new BadRequestException({ code: 'current_password_invalid', message: 'Mot de passe actuel incorrect.' }),
   noCompany: () => new ForbiddenException({ code: 'no_active_company', message: 'Aucune entreprise active.' }),
   sessionRevoked: () => new UnauthorizedException({ code: 'session_revoked', message: 'Session expirée ou révoquée.' }),

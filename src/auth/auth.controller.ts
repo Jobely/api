@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { RequestContext } from '../database/request-context';
 import { AuthService, ClientMeta } from './auth.service';
-import { ChangePasswordDto, LoginDto, RefreshDto, RegisterCompanyDto } from './dto/auth.dto';
+import { ChangePasswordDto, ConfirmPasswordDto, LoginDto, RefreshDto, RegisterCompanyDto } from './dto/auth.dto';
 import { Auth, JwtAuthGuard } from './jwt-auth.guard';
 
 const meta = (ip: string, ua?: string, label?: string): ClientMeta => ({ ip, userAgent: ua, deviceLabel: label });
@@ -42,6 +42,15 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   async logout(@Auth() ctx: RequestContext): Promise<void> {
     await this.auth.logout(ctx);
+  }
+
+  @Post('confirm-password')
+  @HttpCode(204)
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async confirmPassword(@Auth() ctx: RequestContext, @Body() dto: ConfirmPasswordDto): Promise<void> {
+    await this.auth.confirmPassword(ctx, dto.password);
   }
 
   @Post('change-password')

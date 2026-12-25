@@ -17,6 +17,7 @@ export interface AppEnv {
   fedapay?: { secretKey: string; webhookSecret?: string; apiUrl: string };
   publicApiUrl?: string; // adresse de l'API vue du téléphone (page de paiement de test)
   adminEncryptionKey?: Buffer; // absente : l'espace admin est désactivé (503)
+  payrollEncryptionKey?: Buffer; // chiffre les rémunérations ; absente : la paie répond 503
   // Facultatifs : sans eux, l'invitation répond 503 au lieu de simuler un envoi.
   invitationUrl?: string; // page web ouverte par l'invité (/invitation/)
   appStoreUrl?: string; // absentes tant que l'application n'est pas publiée : la page le dit
@@ -99,6 +100,7 @@ export function loadEnv(): AppEnv {
     swaggerEnabled: (process.env.SWAGGER_ENABLED ?? (nodeEnv === 'production' ? 'false' : 'true')) === 'true',
     throttleDisabled: nodeEnv !== 'production' && process.env.THROTTLE_DISABLED === 'true',
     adminEncryptionKey: process.env.ADMIN_ENCRYPTION_KEY ? parseEncryptionKey(process.env.ADMIN_ENCRYPTION_KEY, 'ADMIN_ENCRYPTION_KEY') : undefined,
+    payrollEncryptionKey: process.env.PAYROLL_ENCRYPTION_KEY ? parseEncryptionKey(process.env.PAYROLL_ENCRYPTION_KEY, 'PAYROLL_ENCRYPTION_KEY') : undefined,
     ...payment(nodeEnv),
     invitationUrl: invitationUrl(nodeEnv),
     appStoreUrl: storeUrl('APP_STORE_URL'),

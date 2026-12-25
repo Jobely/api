@@ -1,4 +1,4 @@
-import { createTestApp, PASSWORD, Session, TestApp } from './helpers';
+import { asOwner, createTestApp, PASSWORD, Session, TestApp } from './helpers';
 import { Controller, Get } from '@nestjs/common';
 import { sql } from 'kysely';
 import { RequirePermission } from '../src/auth/permission.guard';
@@ -55,6 +55,8 @@ describe('Permissions et accès lié à l\'abonnement', () => {
   });
 
   it('refuse un module non inclus dans la formule, même au propriétaire', async () => {
+    expect((await t.get('/probe/payroll', owner)).status).toBe(200);
+    await asOwner('insert into billing.entitlement_override (company_id, key, value, reason, created_by) values ($1, \'module.payroll\', \'false\', \'test\', \'test\')', [owner.ctx.companyId]);
     await expectError('/probe/payroll', owner, 403, 'module_not_included');
   });
 

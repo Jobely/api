@@ -36,6 +36,10 @@ export class ChangePasswordDto {
   @ApiProperty() @IsString() @MinLength(12) @MaxLength(128) @Matches(/[A-Z]/) @Matches(/[0-9]/) newPassword: string;
 }
 
+export class ConfirmPasswordDto {
+  @ApiProperty() @IsString() @MinLength(1) @MaxLength(128) password: string;
+}
+
 export class RefreshDto {
   @ApiProperty() @IsString() @MinLength(20) @MaxLength(200) refreshToken: string;
 }

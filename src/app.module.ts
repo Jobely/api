@@ -12,8 +12,10 @@ import { LegalController } from './legal/legal.controller';
 import { InvitationsModule } from './invitations/invitations.module';
 import { LeaveModule } from './leave/leave.module';
 import { MeModule } from './me/me.module';
+import { PayrollModule } from './payroll/payroll.module';
 import { ReferenceController } from './reference/reference.controller';
 import { RemindersModule } from './reminders/reminders.module';
+import { RolesModule } from './roles/roles.module';
 import { SubscriptionModule } from './subscription/subscription.module';
 import { TimeEntriesModule } from './time-entries/time-entries.module';
 import { TimePeriodsModule } from './time-periods/time-periods.module';
@@ -38,6 +40,8 @@ import { TimePeriodsModule } from './time-periods/time-periods.module';
     TimeEntriesModule,
     TimePeriodsModule,
     LeaveModule,
+    RolesModule,
+    PayrollModule,
     RemindersModule,
   ],
   controllers: [HealthController, LegalController, ReferenceController],

@@ -165,6 +165,19 @@ export class AuthService implements OnModuleInit {
     }, access);
   }
 
+  /** Redonne son mot de passe avant une action sensible (voir recent-password.ts). Compte comme un essai de connexion. */
+  async confirmPassword(ctx: RequestContext, password: string): Promise<void> {
+    const user = await this.db.withContext(ctx, (trx) =>
+      trx.selectFrom('platform.user_account').select('email').where('id', '=', ctx.userId).executeTakeFirstOrThrow());
+    await this.verifyCredentials(user.email, password).catch((e) => {
+      throw e instanceof UnauthorizedException ? apiError.currentPasswordInvalid() : e;
+    });
+    await this.db.withContext(ctx, async (trx) => {
+      await sql`update platform.device_session set password_confirmed_at = now() where id = ${ctx.sessionId}`.execute(trx);
+      await sql`update platform.user_account set failed_login_count = 0, locked_until = null where id = ${ctx.userId}`.execute(trx);
+    });
+  }
+
   // -------------------------------------------------------------------- refresh
   /** Rotation : l'ancien jeton est révoqué (« rotated ») ; sa réutilisation révoque toute la famille. */
   async refresh(dto: RefreshDto, meta: ClientMeta): Promise<SessionResponse> {

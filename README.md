@@ -37,6 +37,7 @@ Une ligne par valeur : `NOM=valeur`, sans espace autour de `=`, sans guillemets,
 | `FEDAPAY_WEBHOOK_SECRET` | vide | Production : tableau de bord FedaPay, *Webhooks* |
 | `CONTACT_EMAIL` | conseillé | Adresse affichée dans « Contacter l'équipe Jobely » |
 | `PUBLIC_API_URL` | avec `test` | `http://10.0.2.2:3000` (émulateur Android) |
+| `PAYROLL_ENCRYPTION_KEY` | avec la paie | `openssl rand -base64 32` : chiffre les salaires. **À conserver aussi hors du serveur** : perdue ou changée, les montants enregistrés sont illisibles. Absente : 503 `payroll_not_configured` |
 | `ADMIN_ENCRYPTION_KEY` | facultatif | `openssl rand -base64 32` : active l'espace admin |
 | `BREVO_API_KEY`, `EMAIL_SENDER_ADDRESS` | facultatif | Compte Brevo : invitations par e-mail (sinon, lien à partager) et rappels d'abonnement |
 | `INVITATION_URL` | conseillé | `http://<adresse Wi-Fi de l'ordinateur>:3000/invitation/` (adresse : `ipconfig getifaddr en0`) : s'ouvre sur tout appareil du même Wi-Fi. Elle change avec le réseau : la corriger, relancer `up`, puis inviter de nouveau |
@@ -193,6 +194,21 @@ Plan validé en 3 lots : 1. types, jours fériés, soldes (fait) ; 2. demander, 
 - **Récapitulatif du mois** (`GET /time-periods/:month`) : jours d'absence de chacun par type, demandes en attente, absences changées depuis la clôture. Rien de cela n'empêche de clôturer, ni de saisir une absence dans un mois clôturé (avertissement).
 - **Limites connues** : pas de notification ; listes limitées aux 100 dernières demandes ; un collaborateur réintégré en cours de mois est crédité du mois entier (à corriger à la main).
 
+## Paie
+Principe : Jobely prépare et calcule, une personne autorisée valide, **l'entreprise paie elle-même**. Rien n'est imposé : une entreprise sans salarié ou avec des bénévoles laisse les rémunérations vides.
+
+### Responsabilités
+- Le propriétaire (`roles.assign`) confie à un collaborateur ayant un compte : **RH** (`hr_manager`, sans les salaires), **paie** (`payroll_manager`) ou **finance** (`finance_manager`, qui gère aussi l'abonnement). Effet immédiat, audit. On ne donne pas un droit qu'on n'a pas ; `team_leader` reste lié au responsable direct.
+
+### Rémunérations
+- **Types** : mois, heure (heures validées), jour, mission, forfait, indemnité, bénévole (sans montant). Plusieurs par personne, avec une précision facultative.
+- **Montants chiffrés** par l'API (AES-256-GCM, clé `PAYROLL_ENCRYPTION_KEY`), liés à leur entreprise et à leur ligne : une copie de la base ne les révèle pas, et un montant déplacé vers une autre ligne est refusé.
+- **Historique** : un changement ajoute une version avec sa date d'effet, passée ou future ; à date égale, la dernière saisie s'applique. Rien n'est modifié ni supprimé. `end` sans date : saisie par erreur, comptée pour aucun jour.
+- **Accès** : la liste ne donne que les types ; ouvrir une fiche (`payroll.estimate.view`) est journalisé, y compris la sienne. Écrire (`compensation.configure`) exige le mot de passe confirmé depuis moins de 10 minutes dans cette session (`POST /auth/confirm-password`, sinon 403 `password_confirmation_required`).
+- **Nul ne fixe sa propre rémunération**, sauf le propriétaire : contrôlé aussi en base (`payroll.guard_own_compensation`).
+- **Écriture** : uniquement par `DbService.asPayroll`, rôle `jobly_payroll`, après contrôle des droits. L'audit ne contient jamais de montant.
+- **Pas encore** : préparation du mois, cotisations, versements et documents. Jobely ne fournira aucun taux : l'entreprise créera ses cotisations (pourcentage ou valeur fixe).
+
 ## Paiement
 - **Page hébergée par le prestataire** : ni l'application ni l'API ne voient un numéro de carte. `POST /subscription/invoices/:id/pay` renvoie l'adresse à ouvrir dans le navigateur ; un double clic ou une reprise rendent la même page.
 - **Activation** : un webhook signé, ou `POST …/refresh` au retour dans l'application, déclenche une **relecture du paiement chez le prestataire**. Seul cet état relu, au montant et dans la devise exacts, règle la facture. Rejeux et appels simultanés sont sans effet.
@@ -297,6 +313,13 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 | GET | `/leave/requests/:id` | Détail et historique |
 | POST | `/leave/requests/:id/approve`, `/reject`, `/cancel` | Accorde, refuse (motif), retire ou annule (motif après accord) |
 | GET | `/leave/absences?from=&to=` | Absences accordées de l'équipe, 92 jours au plus |
+| POST | `/auth/confirm-password` | Confirme le mot de passe avant une action sensible (10 minutes) |
+| GET | `/roles` | Responsables RH, paie et finance (`roles.assign`) |
+| PUT | `/roles/employees/:id` | Fixe les responsabilités d'une personne |
+| GET | `/payroll/compensations` | Façon dont chacun est payé, sans montant (`payroll.estimate.view`) |
+| GET | `/payroll/compensations/:employeeId` | Montants et historique d'une personne ; consultation journalisée |
+| POST | `/payroll/compensations/:employeeId` | Ajoute une rémunération (`compensation.configure`, mot de passe confirmé) |
+| POST | `/payroll/compensations/:employeeId/:id/changes`, `/end` | Nouveau montant à une date ; arrêt ou annulation |
 | GET | `/subscription` | État, formule, date payée, renouvellement attendu (`renewalDue`), changement prévu, usage, demande en attente (`subscriptions.view`) |
 | GET | `/subscription/plans` | Formules publiques et prix de la région ; `prices` vide : sur demande |
 | POST | `/subscription/quote` | Devis sans engagement (`planId` + `interval`, ou vide pour le renouvellement) ; `subscriptions.manage` |

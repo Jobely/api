@@ -104,6 +104,17 @@ export class DbService implements OnModuleDestroy {
     });
   }
 
+  /**
+   * Données de paie : bascule sur jobly_payroll le temps de `fn`, à l'intérieur d'un withContext, puis revient au
+   * rôle normal. Les droits de l'appelant se vérifient AVANT (ce rôle ne lit pas iam). Réservé à src/payroll.
+   */
+  async asPayroll<T>(trx: Trx, fn: () => Promise<T>): Promise<T> {
+    await sql`set local role jobly_payroll`.execute(trx);
+    const result = await fn(); // en cas d'erreur, l'annulation de la transaction rétablit le rôle
+    await sql`set local role none`.execute(trx);
+    return result;
+  }
+
   async ping(): Promise<void> {
     await sql`select 1`.execute(this.kysely);
   }
