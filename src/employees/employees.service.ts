@@ -9,6 +9,7 @@ import type { RequestContext } from '../database/request-context';
 import type { CreateEmployeeDto } from './dto/create-employee.dto';
 import type { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { lockEmployeeInScope } from './employee-scope';
+import { endReportingLines, setReportingLine } from './reporting-line';
 import type { EmployeeStatus, ListEmployeesDto } from './dto/list-employees.dto';
 
 export interface EmployeeSummary {
@@ -20,11 +21,12 @@ export interface EmployeeSummary {
   employeeNumber: string | null;
   workEmail: string | null;
   workPhone: string | null;
+  hasAccount: boolean;
 }
 export interface EmployeeDetail extends EmployeeSummary {
   hiredOn: string | null; // AAAA-MM-JJ
   leftOn: string | null;
-  hasAccount: boolean;
+  manager: { id: string; firstName: string; lastName: string } | null; // responsable direct
   establishment: { id: string; name: string } | null;
   department: { id: string; name: string } | null;
 }
@@ -32,7 +34,8 @@ export interface EmployeeDetail extends EmployeeSummary {
 /** Colonnes communes : jamais de donnée privée (hr.employee_private) ni de rémunération. */
 const summaryColumns = sql`
   e.id, e.first_name as "firstName", e.last_name as "lastName", e.job_title as "jobTitle", e.status,
-  e.employee_number as "employeeNumber", e.work_email as "workEmail", e.work_phone as "workPhone"`;
+  e.employee_number as "employeeNumber", e.work_email as "workEmail", e.work_phone as "workPhone",
+  e.membership_id is not null as "hasAccount"`;
 
 interface Meta { ip?: string; userAgent?: string }
 
@@ -146,10 +149,7 @@ export class EmployeesService {
   async archive(ctx: RequestContext, id: string, leftOn: string | undefined, meta: Meta): Promise<EmployeeDetail> {
     const detail = await this.db.withContext(ctx, async (trx) => {
       // Sérialise les archivages d'une entreprise : deux propriétaires ne peuvent pas s'archiver l'un l'autre.
-      const company = await sql<{ today: string }>`
-        select (now() at time zone default_timezone)::date::text as today
-        from platform.company where id = ${ctx.companyId} for no key update`.execute(trx);
-      const { today } = company.rows[0];
+      const today = await this.lockCompany(trx, ctx);
       if (leftOn && leftOn > today) throw apiError.invalidField('leftOn', 'maxToday');
 
       const employee = await lockEmployeeInScope(trx, ctx, id, 'employees.archive', meta);
@@ -158,6 +158,7 @@ export class EmployeesService {
       const membershipId = employee.membership_id;
       if (membershipId === ctx.membershipId) throw apiError.cannotArchiveSelf();
       if (membershipId) await this.endMembership(trx, ctx, membershipId);
+      await endReportingLines(trx, ctx, id);
 
       await sql`update platform.invitation set revoked_at = now()
                 where employee_id = ${id} and accepted_at is null and revoked_at is null`.execute(trx);
@@ -201,16 +202,58 @@ export class EmployeesService {
     return detail;
   }
 
+  /** Nomme (ou retire, avec null) le responsable direct, qui pourra contrôler les heures de ce collaborateur. */
+  async setManager(ctx: RequestContext, id: string, managerId: string | null, meta: Meta): Promise<EmployeeDetail> {
+    const detail = await this.db.withContext(ctx, async (trx) => {
+      await this.lockCompany(trx, ctx); // deux nominations simultanées ne peuvent pas former une boucle
+      const employee = await lockEmployeeInScope(trx, ctx, id, 'organization.manage', meta);
+      if (!employee) return null;
+      if (employee.status === 'archived') throw apiError.employeeArchived();
+      const { rows } = await sql<{ manager: string | null }>`
+        select (select manager_employee_id from org.reporting_line where employee_id = ${id} and valid_during @> current_date) as manager`.execute(trx);
+      const previous = rows[0].manager;
+      if (previous === managerId) return this.detailAfterWrite(trx, ctx, id);
+      if (managerId) await this.assertCanManage(trx, ctx, id, managerId, meta);
+      await setReportingLine(trx, ctx, id, managerId);
+      await writeAudit(trx, ctx, {
+        action: 'employee.manager_changed', resourceType: 'employee', resourceId: id, ...meta, details: { from: previous, to: managerId },
+      });
+      return this.detailAfterWrite(trx, ctx, id);
+    }).catch((e) => { throw mapPgError(e); });
+    if (!detail) throw apiError.employeeNotFound();
+    return detail;
+  }
+
   // ------------------------------------------------------------------ interne
+  private async assertCanManage(trx: Trx, ctx: RequestContext, employeeId: string, managerId: string, meta: Meta): Promise<void> {
+    if (managerId === employeeId) throw apiError.invalidField('managerId', 'notSelf');
+    const manager = await lockEmployeeInScope(trx, ctx, managerId, 'employees.view', meta);
+    if (!manager || manager.status === 'archived') throw apiError.invalidField('managerId', 'exists');
+    if (!manager.membership_id) throw apiError.conflict('manager_without_account', 'Un responsable doit avoir un compte pour contrôler les heures.');
+    const { rows } = await sql<{ cycle: boolean; allowed: boolean }>`
+      with recursive chain as (
+        select ${managerId}::uuid as id
+        union select l.manager_employee_id from org.reporting_line l join chain c on l.employee_id = c.id where l.valid_during @> current_date)
+      select exists (select 1 from chain where id = ${employeeId}) as cycle,
+             iam.can(${ctx.membershipId}, 'attendance.approve', ${employeeId}) as allowed`.execute(trx);
+    if (rows[0].cycle) throw apiError.conflict('manager_cycle', 'Cette personne dépend déjà de ce collaborateur.');
+    // On ne se donne pas à soi-même un droit que l'on n'a pas.
+    if (manager.membership_id === ctx.membershipId && !rows[0].allowed) throw apiError.permissionDenied();
+  }
+
+  /** Sérialise les changements de hiérarchie et les archivages ; renvoie la date du jour de l'entreprise. */
+  private async lockCompany(trx: Trx, ctx: RequestContext): Promise<string> {
+    const { rows } = await sql<{ today: string }>`
+      select (now() at time zone default_timezone)::date::text as today
+      from platform.company where id = ${ctx.companyId} for no key update`.execute(trx);
+    return rows[0].today;
+  }
+
   /** Met fin à une appartenance. Révoquer le rôle du dernier propriétaire est refusé par la base (JB011). */
   private async endMembership(trx: Trx, ctx: RequestContext, membershipId: string): Promise<void> {
-    const owners = await sql<{ membership_id: string }>`
-      select ra.membership_id from iam.role_assignment ra join iam.role r on r.id = ra.role_id
-      where r.is_system and r.code = 'company_owner' and ra.membership_id in (${membershipId}, ${ctx.membershipId})
-        and ra.revoked_at is null and ra.valid_from <= current_date
-        and (ra.valid_to is null or ra.valid_to >= current_date)`.execute(trx);
-    const isOwner = (m: string) => owners.rows.some((o) => o.membership_id === m);
-    if (isOwner(membershipId) && !isOwner(ctx.membershipId)) throw apiError.ownerProtected();
+    const { rows } = await sql<{ denied: boolean }>`
+      select iam.is_owner(${membershipId}) and not iam.is_owner(${ctx.membershipId}) as denied`.execute(trx);
+    if (rows[0].denied) throw apiError.ownerProtected();
 
     await sql`update iam.role_assignment set revoked_at = now() where membership_id = ${membershipId} and revoked_at is null`.execute(trx);
     await sql`update iam.permission_grant set revoked_at = now() where membership_id = ${membershipId} and revoked_at is null`.execute(trx);
@@ -243,7 +286,9 @@ export class EmployeesService {
   private async findDetail(trx: Trx, ctx: RequestContext, id: string) {
     const { rows } = await sql<EmployeeDetail & { visible: boolean }>`
       select ${summaryColumns}, e.hired_on::text as "hiredOn", e.left_on::text as "leftOn",
-             e.membership_id is not null as "hasAccount",
+             (select json_build_object('id', m.id, 'firstName', m.first_name, 'lastName', m.last_name)
+              from org.reporting_line l join hr.employee m on m.id = l.manager_employee_id
+              where l.employee_id = e.id and l.valid_during @> current_date) as manager,
              case when s.id is not null then json_build_object('id', s.id, 'name', s.name) end as establishment,
              case when d.id is not null then json_build_object('id', d.id, 'name', d.name) end as department,
              iam.can(${ctx.membershipId}, 'employees.view', e.id) as visible

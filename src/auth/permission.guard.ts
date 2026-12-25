@@ -17,6 +17,9 @@ export type PermissionCode =
   | 'attendance.view'
   | 'attendance.submit'
   | 'attendance.review'
+  | 'attendance.contest'
+  | 'attendance.approve'
+  | 'organization.manage'
   | 'subscriptions.view'
   | 'subscriptions.manage';
 

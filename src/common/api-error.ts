@@ -36,6 +36,7 @@ export const apiError = {
   timeEntryNotFound: () => new NotFoundException({ code: 'time_entry_not_found', message: 'Déclaration introuvable.' }),
   timeEntryChanged: () => new ConflictException({ code: 'time_entry_changed', message: 'Cette déclaration vient d\'être modifiée : rechargez-la.' }),
   timeEntryNotEditable: () => new ConflictException({ code: 'time_entry_not_editable', message: 'Cette déclaration ne peut plus être modifiée ainsi.' }),
+  selfReviewForbidden: () => new ForbiddenException({ code: 'self_review_forbidden', message: 'Ces heures doivent être contrôlées par quelqu\'un d\'autre.' }),
   resourceNotFound: () => new NotFoundException({ code: 'not_found', message: 'Élément introuvable.' }),
   conflict: (code: string, message: string) => new ConflictException({ code, message }),
   invalidField: (field: string, rule: string) => new BadRequestException({ code: 'validation_error', message: 'Données invalides.', fields: [{ field, rules: [rule] }] }),

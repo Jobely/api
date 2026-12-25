@@ -140,7 +140,7 @@ E-mails envoyés par `src/reminders` à chaque membre actif ayant `subscriptions
 Brevo : l'expéditeur doit être validé, et le blocage des adresses IP inconnues désactivé (*Security → Authorized IPs*), car l'adresse sortante de Railway peut changer.
 
 ## Heures
-Plan validé en 3 lots : 1. déclarer (fait) ; 2. valider et nommer un responsable ; 3. clôturer le mois.
+Plan validé en 3 lots : 1. déclarer (fait) ; 2. valider et nommer un responsable (fait) ; 3. clôturer le mois.
 - **Saisie** : jour, début, fin, pause, après coup. Heures locales du fuseau de l'établissement, sinon de l'entreprise. Une fin avant le début est celle du lendemain ; la déclaration reste rattachée au jour de début. Durée calculée par le serveur, changements d'heure compris.
 - **Limites** : 16 h par déclaration, 31 jours en arrière (une correction peut garder un jour plus ancien), jamais dans le futur, jamais deux déclarations sur la même plage (409 `time_entry_overlap`, garanti par la base même en cas d'envois simultanés).
 - **Corriger** : libre tant que les heures ne sont pas confirmées (409 `time_entry_not_editable` ensuite). `version` est la version affichée ; dépassée : 409 `time_entry_changed`. Répondre à une contestation ou à une demande de correction exige `reason`.
@@ -149,6 +149,18 @@ Plan validé en 3 lots : 1. déclarer (fait) ; 2. valider et nommer un responsab
 - **Mois clôturé** : ni ajout, ni modification, ni déplacement (409 `period_closed`).
 - **Garanti par la base** (migration 024) : l'API ajoute une version (`worktime.time_entry_version`) ; un déclencheur en déduit durée, plage, état et journal. `jobly_api` ne peut ni supprimer une déclaration, ni réécrire une durée, ni créer ou fermer une période.
 - Non couvert, à cadrer avec la paie : heures supplémentaires, plannings.
+
+### Contrôle
+- **Qui** : responsable direct, RH et propriétaire. Personne ne contrôle ses propres heures ni ne confirme celles qu'il a saisies pour un autre (403 `self_review_forbidden`), **sauf le propriétaire** ; l'audit garde alors `time_entry.self_confirm`.
+- **Confirmer** retient la durée (`validated_minutes`). **Demander une correction** signale une erreur : le collaborateur corrige. **Contester** exprime un désaccord : il corrige ou **maintient** ses heures, qui reviennent au contrôle. Le motif est obligatoire partout sauf pour confirmer.
+- **Rouvrir** des heures confirmées = demander une correction ou contester ; la durée retenue est effacée jusqu'à la confirmation suivante.
+- `own`, `editable`, `canConfirm` et `canContest` sont calculés par le serveur : l'application n'affiche que les actions possibles.
+- **Garanti par la base** (migration 025) : transitions, interdiction de l'auto-contrôle, auteur et date de confirmation.
+- Limite : pas encore de notification ; les heures renvoyées apparaissent dans « À traiter » sur l'accueil.
+
+### Responsable direct
+- `PUT /employees/:id/manager` donne le rôle système `team_leader`, limité aux collaborateurs directs, et le retire quand la personne n'en a plus. L'historique (`org.reporting_line`) est conservé.
+- Refus : fiche sans compte (`manager_without_account`), boucle hiérarchique (`manager_cycle`), se nommer responsable sans avoir déjà le droit de contrôler. Archiver un responsable libère ses collaborateurs ; le réintégrer ne lui rend pas ce rôle.
 
 ## Paiement
 - **Page hébergée par le prestataire** : ni l'application ni l'API ne voient un numéro de carte. `POST /subscription/invoices/:id/pay` renvoie l'adresse à ouvrir dans le navigateur ; un double clic ou une reprise rendent la même page.
@@ -214,6 +226,7 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 | POST | `/employees` | Crée une fiche sans compte (`employees.create`) ; limite de la formule contrôlée en base |
 | GET | `/employees/:id` | Fiche ; hors périmètre : 404 `employee_not_found` (tentative auditée) |
 | PATCH | `/employees/:id` | Modifie les champs fournis (`null` efface un champ facultatif) ; le statut n'est pas modifiable ici |
+| PUT | `/employees/:id/manager` | Nomme le responsable direct (`managerId`, `null` pour le retirer) ; `organization.manage` |
 | POST | `/employees/:id/archive` | Archive (`leftOn` facultatif) : accès, sessions, rôles et invitation révoqués, place libérée |
 | POST | `/employees/:id/restore` | Réintègre, dans la limite de la formule, avec le seul rôle `employee` |
 | POST | `/employees/:id/invitation` | Invite ou renouvelle : `delivery` = `email` (Brevo) ou `link` (lien renvoyé une seule fois) |
@@ -223,10 +236,15 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 | POST | `/invitations/confirm` | Public (page web) : accepte sans ouvrir de session → mot de passe provisoire, ou `password` actuel exigé si le compte existe |
 | POST | `/invitations/accept` | Public : accepte (`password`, `privacyPolicyVersion` lue) et ouvre la session |
 | GET | `/time-entries` | Heures d'un collaborateur (`from`, `to`, 62 jours max., `employeeId` facultatif) → `{ declaredMinutes, items }` (`attendance.view`) |
+| GET | `/time-entries/todo` | Accueil : nombre d'heures à contrôler, déclarations auxquelles répondre |
+| GET | `/time-entries/review` | Heures à contrôler (`state` = `pending`) ou renvoyées (`waiting`) → `{ total, items, nextCursor }` |
 | GET | `/time-entries/:id` | Déclaration et historique complet |
 | POST | `/time-entries` | Déclare (`date`, `start`, `end`, `breakMinutes`, `activity`, `comment`) ; `employeeId` et `reason` pour un autre |
 | PUT | `/time-entries/:id` | Corrige : nouvelle version (`version` affichée exigée) |
 | POST | `/time-entries/:id/cancel` | Ramène à 0 h (`version`, `reason`) |
+| POST | `/time-entries/:id/confirm` | Confirme (`version`) ; `attendance.approve` |
+| POST | `/time-entries/:id/request-correction`, `/time-entries/:id/contest` | Renvoie au collaborateur (`version`, `reason`) |
+| POST | `/time-entries/:id/maintain` | Le collaborateur maintient des heures contestées (`version`, `reason`) |
 | GET | `/subscription` | État, formule, date payée, renouvellement attendu (`renewalDue`), changement prévu, usage, demande en attente (`subscriptions.view`) |
 | GET | `/subscription/plans` | Formules publiques et prix de la région ; `prices` vide : sur demande |
 | POST | `/subscription/quote` | Devis sans engagement (`planId` + `interval`, ou vide pour le renouvellement) ; `subscriptions.manage` |

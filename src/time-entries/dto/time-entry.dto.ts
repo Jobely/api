@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsInt, IsISO8601, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -33,6 +33,17 @@ export class DeclareTimeEntryDto extends HoursDto {
 export class CorrectTimeEntryDto extends HoursDto {
   @ApiProperty({ description: 'Version affichée : refus si elle a changé entre-temps.' })
   @Type(() => Number) @IsInt() @Min(1) version: number;
+}
+
+export class ReviewListDto {
+  @ApiPropertyOptional({ enum: ['pending', 'waiting'], default: 'pending', description: 'À contrôler, ou en attente d\'une réponse du collaborateur.' })
+  @IsIn(['pending', 'waiting']) state: 'pending' | 'waiting' = 'pending';
+  @ApiPropertyOptional({ default: 50, minimum: 1, maximum: 100 }) @Type(() => Number) @IsInt() @Min(1) @Max(100) limit: number = 50;
+  @ApiPropertyOptional({ description: 'Valeur « nextCursor » de la page précédente.' }) @IsOptional() @IsUUID() cursor?: string;
+}
+
+export class ConfirmTimeEntryDto {
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(1) version: number;
 }
 
 export class CancelTimeEntryDto {

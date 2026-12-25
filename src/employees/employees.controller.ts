@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, HttpCode, Ip, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Ip, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Auth } from '../auth/jwt-auth.guard';
 import { RequirePermission } from '../auth/permission.guard';
@@ -6,7 +6,7 @@ import { UuidPipe } from '../common/uuid.pipe';
 import type { RequestContext } from '../database/request-context';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { ListEmployeesDto } from './dto/list-employees.dto';
-import { ArchiveEmployeeDto, UpdateEmployeeDto } from './dto/update-employee.dto';
+import { ArchiveEmployeeDto, SetManagerDto, UpdateEmployeeDto } from './dto/update-employee.dto';
 import { EmployeesService } from './employees.service';
 
 @ApiTags('employees')
@@ -37,6 +37,13 @@ export class EmployeesController {
   update(@Auth() ctx: RequestContext, @Param('id', UuidPipe) id: string, @Body() dto: UpdateEmployeeDto,
     @Ip() ip: string, @Headers('user-agent') userAgent?: string) {
     return this.employees.update(ctx, id, dto, { ip, userAgent });
+  }
+
+  @Put(':id/manager')
+  @RequirePermission('organization.manage')
+  setManager(@Auth() ctx: RequestContext, @Param('id', UuidPipe) id: string, @Body() dto: SetManagerDto,
+    @Ip() ip: string, @Headers('user-agent') userAgent?: string) {
+    return this.employees.setManager(ctx, id, dto.managerId, { ip, userAgent });
   }
 
   @Post(':id/archive')

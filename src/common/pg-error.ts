@@ -26,6 +26,7 @@ export function mapPgError(e: unknown): unknown {
     case 'JB030': return apiError.conflict(e.message, SUBSCRIPTION_ERRORS[e.message] ?? 'Changement impossible.');
     case 'JB040': return apiError.conflict('period_closed', 'Ce mois est clôturé.');
     case 'JB041': return apiError.timeEntryNotEditable();
+    case 'JB042': return apiError.selfReviewForbidden();
   }
   switch (e.constraint) {
     case 'employee_company_id_employee_number_key': return apiError.employeeNumberTaken();

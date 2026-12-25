@@ -8,7 +8,7 @@ import { mapPgError } from '../common/pg-error';
 import { DbService, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
 import { lockEmployeeInScope } from '../employees/employee-scope';
-import type { CancelTimeEntryDto, CorrectTimeEntryDto, DeclareTimeEntryDto, ListTimeEntriesDto } from './dto/time-entry.dto';
+import type { CancelTimeEntryDto, CorrectTimeEntryDto, DeclareTimeEntryDto, ListTimeEntriesDto, ReviewListDto } from './dto/time-entry.dto';
 
 /** Règles validées avec l'entreprise : 31 jours en arrière, 16 heures d'amplitude (aussi imposées par la base). */
 const MAX_DAYS_BACK = 31;
@@ -38,7 +38,11 @@ export interface TimeEntry extends Hours {
   submittedBy: string | null;
   reason: string | null;
   submittedAt: Date;
+  own: boolean; // heures de l'utilisateur connecté
   editable: boolean;
+  /** L'utilisateur connecté peut confirmer ; contester ou demander une correction. */
+  canConfirm: boolean;
+  canContest: boolean;
 }
 export interface TimeEntryEvent {
   type: string;
@@ -49,6 +53,11 @@ export interface TimeEntryEvent {
   /** Heures de la version concernée. */
   hours: Hours | null;
 }
+export interface ReviewItem extends TimeEntry {
+  employee: { id: string; firstName: string; lastName: string };
+  /** Dernier échange : motif de la contestation ou réponse du collaborateur. */
+  lastEvent: { type: string; by: string | null; comment: string | null };
+}
 export interface TimeEntryDetail extends TimeEntry {
   employee: { id: string; firstName: string; lastName: string };
   history: TimeEntryEvent[]; // du plus ancien au plus récent
@@ -58,7 +67,7 @@ interface Meta { ip?: string; userAgent?: string }
 interface HoursInput { date: string; start: string; end: string; breakMinutes: number }
 interface LockedEntry {
   id: string; employee_id: string; membership_id: string | null; status: TimeEntryStatus; version: number;
-  work_date: string; timezone: string; submit: boolean; review: boolean;
+  work_date: string; timezone: string; submit: boolean; review: boolean; approve: boolean; contest: boolean; self_controlled: boolean;
 }
 
 const hoursColumns = sql`
@@ -155,20 +164,97 @@ export class TimeEntriesService {
     });
   }
 
+  /** Le collaborateur maintient des heures contestées : elles repartent au contrôle, inchangées. */
+  maintain(ctx: RequestContext, id: string, dto: CancelTimeEntryDto, meta: Meta): Promise<TimeEntryDetail> {
+    return this.addToEntry(ctx, id, dto.version, 'time_entry.maintain', meta, async (trx, entry) => {
+      if (entry.status !== 'disputed') throw apiError.timeEntryNotEditable();
+      await this.setStatus(trx, ctx, entry, 'submitted', 'maintained', dto.reason);
+    });
+  }
+
+  /** Contrôle par le responsable direct, les RH ou le propriétaire. La base impose les transitions et la séparation des tâches. */
+  async review(
+    ctx: RequestContext, id: string, status: 'confirmed' | 'disputed' | 'correction_requested', dto: { version: number; reason?: string }, meta: Meta,
+  ): Promise<TimeEntryDetail> {
+    const permission = status === 'confirmed' ? 'attendance.approve' : 'attendance.contest';
+    const result = await this.db.withContext(ctx, async (trx) => {
+      const entry = await this.lockEntry(trx, ctx, id);
+      if (!entry) return null;
+      if (!(status === 'confirmed' ? entry.approve : entry.contest)) {
+        await this.auditDenied(trx, ctx, permission, 'time_entry', id, meta);
+        return null;
+      }
+      if (entry.version !== dto.version) throw apiError.timeEntryChanged();
+      if (entry.status === status) throw apiError.timeEntryNotEditable();
+      await this.setStatus(trx, ctx, entry, status, status, dto.reason ?? null);
+      // Seul le propriétaire passe ici pour ses heures ou celles qu'il a saisies : la trace est obligatoire.
+      if (status === 'confirmed' && entry.self_controlled) {
+        await writeAudit(trx, ctx, { action: 'time_entry.self_confirm', resourceType: 'time_entry', resourceId: id, ...meta, details: { employeeId: entry.employee_id } });
+      }
+      return this.detail(trx, ctx, id);
+    }).catch((e) => { throw mapPgError(e); });
+    if (!result) throw apiError.timeEntryNotFound();
+    return result;
+  }
+
+  /** Heures à contrôler par l'utilisateur, des plus anciennes aux plus récentes. */
+  async reviewList(ctx: RequestContext, q: ReviewListDto): Promise<{ total: number; items: ReviewItem[]; nextCursor: string | null }> {
+    return this.db.withContext(ctx, async (trx) => {
+      const scope = this.reviewScope(ctx, q.state);
+      const { rows } = await sql<{ total: number }>`select count(*)::integer as total from worktime.time_entry e where ${scope}`.execute(trx);
+      const after = q.cursor
+        ? sql`and (e.started_at, e.id) > (select c.started_at, c.id from worktime.time_entry c where c.id = ${q.cursor})` : sql``;
+      const page = await sql<{ id: string }>`
+        select e.id from worktime.time_entry e where ${scope} ${after} order by e.started_at, e.id limit ${q.limit + 1}`.execute(trx);
+      const ids = page.rows.slice(0, q.limit).map((r) => r.id);
+      const nextCursor = page.rows.length > q.limit ? ids[ids.length - 1] : null;
+      if (ids.length === 0) return { total: rows[0].total, items: [], nextCursor };
+      const entries = await this.entries(trx, ctx, sql`e.id in (${sql.join(ids)})`);
+      const extra = await sql<Pick<ReviewItem, 'employee' | 'lastEvent'> & { id: string }>`
+        select e.id, json_build_object('id', p.id, 'firstName', p.first_name, 'lastName', p.last_name) as employee,
+               (select json_build_object('type', ev.event_type, 'by', ${personName(sql.ref('ev.actor_membership_id'))}, 'comment', ev.comment)
+                from worktime.time_entry_event ev where ev.time_entry_id = e.id order by ev.created_at desc limit 1) as "lastEvent"
+        from worktime.time_entry e join hr.employee p on p.id = e.employee_id where e.id in (${sql.join(ids)})`.execute(trx);
+      const byId = new Map(extra.rows.map((r) => [r.id, r]));
+      const items = entries.map(({ employeeId: _employeeId, ...e }) => ({ ...e, employee: byId.get(e.id)!.employee, lastEvent: byId.get(e.id)!.lastEvent }))
+        .sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+      return { total: rows[0].total, items, nextCursor };
+    });
+  }
+
+  async todo(ctx: RequestContext) {
+    return this.db.withContext(ctx, async (trx) => {
+      const review = await sql<{ total: number }>`
+        select case when iam.can(${ctx.membershipId}, 'attendance.review')
+          then (select count(*)::integer from worktime.time_entry e where ${this.reviewScope(ctx, 'pending')}) else 0 end as total`.execute(trx);
+      const answers = await sql<{ id: string; date: string; status: TimeEntryStatus }>`
+        select e.id, e.work_date::text as date, e.status from worktime.time_entry e join hr.employee p on p.id = e.employee_id
+        where p.membership_id = ${ctx.membershipId} and e.status in ('disputed','correction_requested') order by e.started_at limit 20`.execute(trx);
+      return { toReview: review.rows[0].total, toAnswer: answers.rows };
+    });
+  }
+
+  /** Déclarations contrôlables par l'utilisateur ; ses propres heures seulement s'il est propriétaire. */
+  private reviewScope(ctx: RequestContext, state: ReviewListDto['state']) {
+    const statuses = state === 'pending' ? sql`('submitted','corrected')` : sql`('disputed','correction_requested')`;
+    return sql`e.status in ${statuses}
+      and e.employee_id in (select p.id from hr.employee p where iam.can(${ctx.membershipId}, 'attendance.review', p.id)
+        and (p.membership_id is distinct from ${ctx.membershipId}::uuid or iam.is_owner(${ctx.membershipId})))
+      and not exists (select 1 from worktime.time_period tp where tp.status = 'closed' and tp.period @> e.work_date)`;
+  }
+
+  private async setStatus(trx: Trx, ctx: RequestContext, entry: LockedEntry, status: TimeEntryStatus, event: string, comment: string | null) {
+    await sql`update worktime.time_entry set status = ${status} where id = ${entry.id}`.execute(trx);
+    await sql`insert into worktime.time_entry_event (company_id, time_entry_id, event_type, version_no, actor_membership_id, comment)
+      values (${ctx.companyId}, ${entry.id}, ${event}, ${entry.version}, ${ctx.membershipId}, ${comment})`.execute(trx);
+  }
+
   private async addToEntry(
     ctx: RequestContext, id: string, version: number, action: string, meta: Meta,
     write: (trx: Trx, entry: LockedEntry, onBehalf: boolean) => Promise<void>,
   ): Promise<TimeEntryDetail> {
     const result = await this.db.withContext(ctx, async (trx) => {
-      const { rows } = await sql<LockedEntry>`
-        select te.id, te.employee_id, e.membership_id, te.status, te.current_version_no as version,
-               to_char(te.work_date, 'YYYY-MM-DD') as work_date,
-               (select v.timezone from worktime.time_entry_version v where v.time_entry_id = te.id and v.version_no = te.current_version_no) as timezone,
-               iam.can(${ctx.membershipId}, 'attendance.submit', te.employee_id) as submit,
-               iam.can(${ctx.membershipId}, 'attendance.review', te.employee_id) as review
-        from worktime.time_entry te join hr.employee e on e.id = te.employee_id
-        where te.id = ${id} for update of te`.execute(trx);
-      const entry = rows[0];
+      const entry = await this.lockEntry(trx, ctx, id);
       if (!entry) return null;
       const onBehalf = entry.membership_id !== ctx.membershipId;
       if (!(onBehalf ? entry.review : entry.submit)) {
@@ -184,6 +270,23 @@ export class TimeEntriesService {
     if (result === 'denied') throw apiError.permissionDenied();
     if (!result) throw apiError.timeEntryNotFound();
     return result;
+  }
+
+  private async lockEntry(trx: Trx, ctx: RequestContext, id: string): Promise<LockedEntry | undefined> {
+    const { rows } = await sql<LockedEntry>`
+      select te.id, te.employee_id, e.membership_id, te.status, te.current_version_no as version,
+             to_char(te.work_date, 'YYYY-MM-DD') as work_date,
+             (select v.timezone from worktime.time_entry_version v where v.time_entry_id = te.id and v.version_no = te.current_version_no) as timezone,
+             iam.can(${ctx.membershipId}, 'attendance.submit', te.employee_id) as submit,
+             iam.can(${ctx.membershipId}, 'attendance.review', te.employee_id) as review,
+             iam.can(${ctx.membershipId}, 'attendance.approve', te.employee_id) as approve,
+             iam.can(${ctx.membershipId}, 'attendance.contest', te.employee_id) as contest,
+             e.membership_id is not distinct from ${ctx.membershipId}::uuid or exists (
+               select 1 from worktime.time_entry_version v where v.time_entry_id = te.id and v.version_no = te.current_version_no
+                 and v.submitted_by_membership_id = ${ctx.membershipId}) as self_controlled
+      from worktime.time_entry te join hr.employee e on e.id = te.employee_id
+      where te.id = ${id} for update of te`.execute(trx);
+    return rows[0];
   }
 
   /** Instants et durée calculés par la base ; règles de saisie. `keptDate` : jour déjà déclaré, toujours permis. */
@@ -217,14 +320,19 @@ export class TimeEntriesService {
     const { rows } = await sql<TimeEntry & { employeeId: string }>`
       select e.id, e.employee_id as "employeeId", e.current_version_no as version, e.status, v.timezone, ${hoursColumns},
              v.submitted_on_behalf as "onBehalf", ${personName(sql.ref('v.submitted_by_membership_id'))} as "submittedBy",
-             v.change_reason as reason, v.submitted_at as "submittedAt",
-             e.status not in ('confirmed','closed')
-               and not exists (select 1 from worktime.time_period p where p.status = 'closed' and p.period @> e.work_date)
-               and iam.can(${ctx.membershipId}, case when m.membership_id = ${ctx.membershipId} then 'attendance.submit' else 'attendance.review' end, e.employee_id)
-               as editable
+             v.change_reason as reason, v.submitted_at as "submittedAt", k.own,
+             e.status not in ('confirmed','closed') and not k.closed
+               and iam.can(${ctx.membershipId}, case when k.own then 'attendance.submit' else 'attendance.review' end, e.employee_id)
+               as editable,
+             e.status in ('submitted','corrected','disputed') and not k.closed and iam.can(${ctx.membershipId}, 'attendance.approve', e.employee_id)
+               and (k.owner or (not k.own and v.submitted_by_membership_id <> ${ctx.membershipId})) as "canConfirm",
+             e.status in ('submitted','corrected','confirmed') and not k.closed and iam.can(${ctx.membershipId}, 'attendance.contest', e.employee_id)
+               and (k.owner or not k.own) as "canContest"
       from worktime.time_entry e
       join worktime.time_entry_version v on v.time_entry_id = e.id and v.version_no = e.current_version_no
       join hr.employee m on m.id = e.employee_id
+      cross join lateral (select iam.is_owner(${ctx.membershipId}) as owner, m.membership_id is not distinct from ${ctx.membershipId}::uuid as own,
+        exists (select 1 from worktime.time_period p where p.status = 'closed' and p.period @> e.work_date) as closed) k
       where ${where} order by e.started_at, e.created_at`.execute(trx);
     return rows;
   }
