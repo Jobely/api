@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsInt, IsOptional, IsUUID, Max, Min } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsUUID, Matches, Max, Min } from 'class-validator';
 
 export class ListNotificationsDto {
   @ApiPropertyOptional({ description: '`true` : seulement les non lues.' })
@@ -15,4 +15,10 @@ export class ReadAllDto {
 
 export class NotificationParam {
   @ApiProperty() @IsUUID() id: string;
+}
+
+export class RegisterDeviceDto {
+  @ApiProperty({ description: 'Identifiant d\'installation Firebase (FID) de ce téléphone.' }) @Matches(/^[A-Za-z0-9_-]{10,200}$/) installationId: string;
+  @ApiProperty({ enum: ['android', 'ios'] }) @IsIn(['android', 'ios']) platform: 'android' | 'ios';
+  @ApiProperty({ enum: ['fr', 'en'], description: 'Langue de l\'application.' }) @IsIn(['fr', 'en']) locale: 'fr' | 'en';
 }

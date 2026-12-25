@@ -5,4 +5,6 @@ coverage
 .env.*
 !.env.example
 *.tsbuildinfo
+# Clés téléchargées depuis Firebase : jamais dans le dépôt
+*firebase-adminsdk*.json
 .DS_Store

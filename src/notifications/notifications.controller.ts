@@ -1,9 +1,10 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Auth, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import type { RequestContext } from '../database/request-context';
-import { ListNotificationsDto, NotificationParam, ReadAllDto } from './dto/notification.dto';
+import { ListNotificationsDto, NotificationParam, ReadAllDto, RegisterDeviceDto } from './dto/notification.dto';
 import { NotificationsService } from './notifications.service';
+import { PushService } from './push.service';
 
 /** Aucun droit particulier : chacun lit et marque les siennes. */
 @ApiTags('notifications')
@@ -11,7 +12,7 @@ import { NotificationsService } from './notifications.service';
 @UseGuards(JwtAuthGuard)
 @Controller('notifications')
 export class NotificationsController {
-  constructor(private readonly notifications: NotificationsService) {}
+  constructor(private readonly notifications: NotificationsService, private readonly push: PushService) {}
 
   @Get()
   list(@Auth() ctx: RequestContext, @Query() q: ListNotificationsDto) {
@@ -21,6 +22,12 @@ export class NotificationsController {
   @Get('unread')
   count(@Auth() ctx: RequestContext) {
     return this.notifications.count(ctx);
+  }
+
+  /** Ce téléphone recevra les notifications jusqu'à la fin de cette connexion. */
+  @Put('device')
+  device(@Auth() ctx: RequestContext, @Body() dto: RegisterDeviceDto) {
+    return this.push.register(ctx, dto);
   }
 
   @Post('read-all')

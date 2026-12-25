@@ -1,0 +1,40 @@
+import type { NotificationKind } from './notify';
+
+export type PushLocale = 'fr' | 'en';
+
+const VALIDATE_HOURS = { fr: 'Des heures attendent votre validation.', en: 'Hours are waiting for your approval.' };
+const REVIEW_HOURS = { fr: 'Vos heures sont à revoir.', en: 'Your hours need another look.' };
+const HOURS_CHANGED = { fr: 'Vos heures ont été mises à jour.', en: 'Your hours were updated.' };
+const TEAM_ABSENCE = { fr: 'Une absence a changé dans votre équipe.', en: 'An absence changed in your team.' };
+const LEAVE_ANSWER = { fr: 'Votre demande d\'absence a reçu une réponse.', en: 'Your absence request has an answer.' };
+const LEAVE_CHANGED = { fr: 'Vos absences ont été mises à jour.', en: 'Your absences were updated.' };
+const PAY_CHANGED = { fr: 'Votre paie a été mise à jour.', en: 'Your pay was updated.' };
+
+/** Visible sur l'écran verrouillé et transmis par Google et Apple : ni nom, ni date, ni montant, ni sens de la décision. */
+const TEXTS: Record<NotificationKind, Record<PushLocale, string>> = {
+  'hours.to_review': VALIDATE_HOURS,
+  'hours.disputed': REVIEW_HOURS,
+  'hours.correction_requested': REVIEW_HOURS,
+  'hours.entered_for_you': HOURS_CHANGED,
+  'hours.changed_for_you': HOURS_CHANGED,
+  'leave.requested': { fr: 'Une demande d\'absence attend votre réponse.', en: 'An absence request is waiting for your answer.' },
+  'leave.declared': TEAM_ABSENCE,
+  'leave.withdrawn': TEAM_ABSENCE,
+  'leave.approved': LEAVE_ANSWER,
+  'leave.rejected': LEAVE_ANSWER,
+  'leave.cancelled': LEAVE_CHANGED,
+  'leave.entered_for_you': LEAVE_CHANGED,
+  'pay.prepared': { fr: 'Des paies sont prêtes à valider.', en: 'Pay is ready for approval.' },
+  'pay.validated': PAY_CHANGED,
+  'pay.payout': PAY_CHANGED,
+  'team.manager_changed': { fr: 'Votre responsable a changé.', en: 'Your manager has changed.' },
+  'team.member_assigned': { fr: 'Une personne a rejoint votre équipe.', en: 'Someone joined your team.' },
+  'team.role_granted': { fr: 'Vous avez une nouvelle responsabilité.', en: 'You have a new responsibility.' },
+  'team.invitation_accepted': { fr: 'Une invitation a été acceptée.', en: 'An invitation was accepted.' },
+};
+
+export const pushText = (kinds: NotificationKind[], locale: PushLocale): { title: string; body: string } => ({
+  title: 'Jobely',
+  body: kinds.length === 1 ? TEXTS[kinds[0]][locale]
+    : locale === 'fr' ? `Vous avez ${kinds.length} nouvelles notifications.` : `You have ${kinds.length} new notifications.`,
+});

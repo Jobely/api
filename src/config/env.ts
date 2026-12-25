@@ -1,3 +1,4 @@
+import { createPrivateKey, KeyObject } from 'crypto';
 import { parseEncryptionKey } from '../common/secret-box';
 
 /** Configuration validée au démarrage : l'API refuse de démarrer si elle est incomplète. */
@@ -18,6 +19,7 @@ export interface AppEnv {
   publicApiUrl?: string; // adresse de l'API vue du téléphone (page de paiement de test)
   adminEncryptionKey?: Buffer; // absente : l'espace admin est désactivé (503)
   payrollEncryptionKey?: Buffer; // chiffre les rémunérations ; absente : la paie répond 503
+  firebase?: { projectId: string; clientEmail: string; privateKey: KeyObject; messagingUrl: string; tokenUrl: string }; // absent : pas de notification sur le téléphone
   // Facultatifs : sans eux, l'invitation répond 503 au lieu de simuler un envoi.
   invitationUrl?: string; // page web ouverte par l'invité (/invitation/)
   appStoreUrl?: string; // absentes tant que l'application n'est pas publiée : la page le dit
@@ -72,6 +74,26 @@ function fedapay(nodeEnv: string): AppEnv['fedapay'] {
   return { secretKey, webhookSecret, apiUrl };
 }
 
+/** Clé de compte de service (fichier JSON de la console Firebase, en base64). Jamais son contenu dans un message d'erreur. */
+function firebase(nodeEnv: string): AppEnv['firebase'] {
+  const encoded = process.env.FIREBASE_SERVICE_ACCOUNT?.trim();
+  if (!encoded) return undefined;
+  let key: { type?: unknown; project_id?: unknown; client_email?: unknown; private_key?: unknown };
+  let privateKey: KeyObject;
+  try {
+    key = JSON.parse(Buffer.from(encoded, 'base64').toString('utf8'));
+    privateKey = createPrivateKey(String(key.private_key));
+  } catch {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT illisible : attendu, le fichier JSON de la clé de compte de service encodé en base64.');
+  }
+  const { type, project_id: projectId, client_email: clientEmail } = key;
+  if (type !== 'service_account' || typeof clientEmail !== 'string' || typeof projectId !== 'string' || !/^[a-z0-9-]+$/.test(projectId)) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT n\'est pas une clé de compte de service Firebase.');
+  }
+  const test = nodeEnv === 'production' ? undefined : process.env.FIREBASE_API_URL; // faux serveur des tests
+  return { projectId, clientEmail, privateKey, messagingUrl: test || 'https://fcm.googleapis.com', tokenUrl: test ? `${test}/token` : 'https://oauth2.googleapis.com/token' };
+}
+
 function payment(nodeEnv: string): Pick<AppEnv, 'paymentProvider' | 'publicApiUrl' | 'fedapay'> {
   const provider = process.env.PAYMENT_PROVIDER || 'none';
   const publicApiUrl = process.env.PUBLIC_API_URL?.replace(/\/+$/, '') || undefined;
@@ -102,6 +124,7 @@ export function loadEnv(): AppEnv {
     adminEncryptionKey: process.env.ADMIN_ENCRYPTION_KEY ? parseEncryptionKey(process.env.ADMIN_ENCRYPTION_KEY, 'ADMIN_ENCRYPTION_KEY') : undefined,
     payrollEncryptionKey: process.env.PAYROLL_ENCRYPTION_KEY ? parseEncryptionKey(process.env.PAYROLL_ENCRYPTION_KEY, 'PAYROLL_ENCRYPTION_KEY') : undefined,
     ...payment(nodeEnv),
+    firebase: firebase(nodeEnv),
     invitationUrl: invitationUrl(nodeEnv),
     appStoreUrl: storeUrl('APP_STORE_URL'),
     playStoreUrl: storeUrl('PLAY_STORE_URL'),

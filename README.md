@@ -245,7 +245,7 @@ Jobely n'envoie pas d'argent : l'entreprise note ce qu'elle a déjà versé. Rie
 - **Non couvert** : versement des cotisations aux caisses, déclarations, bulletin de paie légal.
 
 ## Notifications
-Prévenir quelqu'un quand il doit agir ou quand une décision le concerne, jamais pour ses propres actions. Lot 1 : dans l'application ; à venir : sur le téléphone (Firebase), puis choix de chacun et rappels.
+Prévenir quelqu'un quand il doit agir ou quand une décision le concerne, jamais pour ses propres actions. Lot 1 : dans l'application ; lot 2 : sur le téléphone (Firebase) ; à venir : choix de chacun et rappels.
 
 | Qui | Quand |
 |---|---|
@@ -261,6 +261,22 @@ Prévenir quelqu'un quand il doit agir ou quand une décision le concerne, jamai
 - Une demande d'absence traitée devient lue pour toutes les personnes prévenues ; un versement annulé retire sa notification.
 - **Effacement** quotidien : lues depuis 90 jours, et toutes après un an. L'historique officiel reste dans chaque module.
 - **Routes** (connexion seule) : `GET /notifications?unread=&cursor=&limit=`, `GET /notifications/unread`, `POST /notifications/:id/read`, `POST /notifications/read-all` (`lastId` : la plus récente affichée ; ce qui arrive ensuite reste non lu).
+
+### Sur le téléphone (Firebase)
+- **Texte général** (`src/notifications/push-text.ts`), visible sur l'écran verrouillé et transmis par Google et Apple : ni nom, ni date, ni montant, ni sens de la décision. Seul l'identifiant de la notification l'accompagne ; l'application lit le reste avec les droits de la personne.
+- **File d'envoi** `platform.push_delivery` : une ligne par téléphone, créée par déclencheur dans la transaction de l'opération, effacée une fois l'envoi accepté. Relevée toutes les 10 secondes ; plusieurs instances peuvent tourner sans doublon.
+- **Une seule sonnerie** : une notification regroupée ne sonne qu'à sa création, jusqu'à sa lecture. Plusieurs en attente partent en un seul envoi. Lue entre-temps : rien ne part.
+- **De 7 h à 20 h**, heure de l'entreprise ; le reste attend le matin. Échec : nouvel essai après 1, 2, 4… 64 minutes, abandon après 24 heures (elle reste dans l'application).
+- **Un téléphone** (`platform.push_device`) suit une connexion (`token_family`, qui survit au renouvellement du jeton) : déconnexion, changement de mot de passe ailleurs, expiration, départ ou abonnement bloqué arrêtent les envois. Quelqu'un d'autre s'y connecte : il ne sert plus qu'à cette personne. Application désinstallée (`UNREGISTERED`) : oublié.
+- **Route** : `PUT /notifications/device` (`installationId`, `platform`, `locale`) → `{ enabled }` ; `false` si ce serveur n'a pas de clé.
+- L'API appelle directement FCM HTTP v1, avec l'identifiant d'installation (`fid`) : l'ancien jeton d'appareil est abandonné par Google.
+
+**Configurer** : console Firebase, Paramètres du projet, Comptes de service, « Générer une nouvelle clé privée ». Cette clé permet d'écrire à tous les téléphones : jamais dans un dépôt, un message ou une capture. Depuis le dossier de l'API, en remplaçant le nom du fichier :
+```bash
+printf 'FIREBASE_SERVICE_ACCOUNT=%s\n' "$(base64 -i ~/Downloads/NOM-DU-FICHIER.json | tr -d '\n')" >> .env
+docker compose --profile app up -d
+```
+En production : même valeur dans une variable Railway. L'API refuse de démarrer si la clé est illisible.
 
 ## Paiement
 - **Page hébergée par le prestataire** : ni l'application ni l'API ne voient un numéro de carte. `POST /subscription/invoices/:id/pay` renvoie l'adresse à ouvrir dans le navigateur ; un double clic ou une reprise rendent la même page.
