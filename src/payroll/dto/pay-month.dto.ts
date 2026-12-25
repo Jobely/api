@@ -12,8 +12,8 @@ export class PaySheetParam extends MonthParam {
   @ApiProperty() @IsUUID() employeeId: string;
 }
 export class PayLineParam extends PaySheetParam {
-  @ApiProperty({ example: 'comp-…', description: 'Ligne calculée : comp-, absence-, overtime- + identifiant, ou adjust-AAAA-MM.' })
-  @Matches(new RegExp(`^(?:(?:comp|absence|overtime)-${UUID}|adjust-20\\d{2}-(?:0[1-9]|1[0-2]))$`)) key: string;
+  @ApiProperty({ example: 'comp-…', description: 'Ligne calculée : comp-, absence-, overtime-, contrib-, employer- + identifiant, ou adjust-AAAA-MM.' })
+  @Matches(new RegExp(`^(?:(?:comp|absence|overtime|contrib|employer)-${UUID}|adjust-20\\d{2}-(?:0[1-9]|1[0-2]))$`)) key: string;
 }
 export class PayExtraParam extends PaySheetParam {
   @ApiProperty() @IsUUID() id: string;

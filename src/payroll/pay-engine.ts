@@ -6,8 +6,10 @@ import type { CompensationType } from './dto/compensation.dto';
  * Jobely propose, l'entreprise décide : toute ligne calculée peut être remplacée, et garde la valeur proposée.
  */
 export type ExtraKind = 'bonus' | 'reimbursement' | 'advance' | 'deduction';
-export type LineKind = 'compensation' | 'unpaid_absence' | 'overtime' | 'adjustment' | ExtraKind;
-const DEDUCTED: readonly LineKind[] = ['unpaid_absence', 'advance', 'deduction'];
+export type LineKind = 'compensation' | 'unpaid_absence' | 'overtime' | 'adjustment' | 'contribution' | 'employer_contribution' | ExtraKind;
+const DEDUCTED: readonly LineKind[] = ['unpaid_absence', 'advance', 'deduction', 'contribution'];
+/** À la charge de l'entreprise : montré à part, jamais compté dans ce que reçoit la personne. */
+const EMPLOYER_KIND: LineKind = 'employer_contribution';
 
 export interface PayLine {
   key: string;
@@ -24,9 +26,12 @@ export interface PayLine {
   quantity?: number; // centièmes : 150 = 1,5 jour ou mission
   days?: number; // jours travaillés comptés, ou jours d'absence
   ofDays?: number; // jours travaillés du mois
-  percent?: number; // majoration
+  percent?: number; // majoration, ou taux de la cotisation
+  base?: number; // cotisation en pourcentage : montant sur lequel elle est calculée
   month?: string; // mois corrigé par une régularisation
   covers?: number; // écart réglé, même si l'entreprise a choisi un autre montant
+  employee?: number; // régularisation : dont cotisations du collaborateur (positif : à reverser en plus)
+  employer?: number; // régularisation : cotisations de l'entreprise, hors total
   agreed?: number; // forfait : total convenu
   alreadyPaid?: number; // forfait : déjà validé sur d'autres mois
   reason?: string;
@@ -47,7 +52,16 @@ export interface Absence { start: string; end: string; startHalf: boolean; endHa
 export interface PayInput { amount?: number; quantity?: number; minutes?: number; reason?: string; label?: string; kind?: ExtraKind }
 
 /** Règles et calendrier du mois, figés avec la paie : un réglage changé plus tard ne crée pas de faux écart. */
-export interface PayBasis { calendar: Record<string, number>; weeklyMinutes: number; overtimePercent: number | null }
+export interface PayBasis {
+  calendar: Record<string, number>; weeklyMinutes: number; overtimePercent: number | null;
+  /** Cotisations de cette personne ; absent des paies validées avant leur création. */
+  contributions?: ContributionRule[];
+}
+/** Parts en millièmes de pour cent (« percent ») ou dans la plus petite unité de la devise (« fixed »). */
+export interface ContributionRule {
+  id: string; name: string; mode: 'percent' | 'fixed'; employee: number | null; employer: number | null;
+  types: CompensationType[]; bonuses: boolean; ceiling: number | null;
+}
 
 export interface PersonSources {
   hiredOn: string | null;
@@ -241,10 +255,48 @@ export function computeLines(
     lines.push({ key, kind: input.kind, label: input.label, amount, proposed: null, overridden: false });
   }
   if (missing) alerts.push({ code: 'quantity_missing' });
+
+  // En dernier : une cotisation se calcule sur les lignes telles que l'entreprise les a décidées.
+  const earned = [...lines];
+  for (const rule of basis.contributions ?? []) {
+    const base = contributionBase(rule, earned);
+    for (const [kind, key, share] of [['contribution', `contrib-${rule.id}`, rule.employee], ['employer_contribution', `employer-${rule.id}`, rule.employer]] as const) {
+      const input = inputs.get(key);
+      if (share === null || (base <= 0 && !input)) continue;
+      const due = base <= 0 ? 0 : rule.mode === 'fixed' ? share : divideRound(big(base) * big(share), 100_000n);
+      push({ key, kind, label: rule.name, ...(rule.mode === 'percent' ? { percent: share / 1000, base } : {}), proposed: kind === 'contribution' && due !== 0 ? -due : due }, input);
+    }
+  }
   return { lines, alerts };
 }
 
-const sumOf = (lines: PayLine[]) => lines.reduce((sum, l) => sum + (l.amount ?? 0), 0);
+/** Rémunérations des types choisis, absences et heures supplémentaires comprises, primes si demandé ; ni frais, ni avance, ni retenue, ni régularisation. */
+function contributionBase(rule: ContributionRule, lines: readonly PayLine[]): number {
+  const counted = (l: PayLine): boolean => {
+    switch (l.kind) {
+      case 'compensation': return rule.types.includes(l.type!);
+      case 'unpaid_absence': return rule.types.includes('monthly_salary');
+      case 'overtime': return rule.types.includes('hourly');
+      case 'bonus': return rule.bonuses;
+      default: return false;
+    }
+  };
+  // Une prime seule (bénévole, type non concerné) ne crée pas de cotisation.
+  if (!lines.some((l) => l.kind === 'compensation' && counted(l))) return 0;
+  const base = Math.max(lines.filter(counted).reduce((sum, l) => sum + (l.amount ?? 0), 0), 0);
+  return rule.ceiling === null ? base : Math.min(base, rule.ceiling);
+}
+
+/** Ce que reçoit la personne. */
+const sumOf = (lines: readonly PayLine[]) => lines.reduce((sum, l) => sum + (l.kind === EMPLOYER_KIND ? 0 : l.amount ?? 0), 0);
+export interface Contributions { employee: number; employer: number }
+/** Cotisations d'une paie, positives : ce que l'entreprise doit reverser. */
+export function contributionsOf(lines: readonly PayLine[]): Contributions {
+  const of = (kind: LineKind) => lines.reduce((sum, l) => sum + (l.kind === kind ? Math.abs(l.amount ?? 0) : 0), 0);
+  return { employee: of('contribution'), employer: of(EMPLOYER_KIND) };
+}
+export interface Gap extends Contributions { amount: number }
+export const noGap = (g: Gap): boolean => g.amount === 0 && g.employee === 0 && g.employer === 0;
 
 /**
  * Écart d'un mois validé : ce que donnerait le calcul aujourd'hui, avec les règles d'alors, moins ce qui a été validé
@@ -252,25 +304,31 @@ const sumOf = (lines: PayLine[]) => lines.reduce((sum, l) => sum + (l.amount ?? 
  */
 export function gapOf(
   frozen: FrozenPay, p: PersonSources, inputs: ReadonlyMap<string, PayInput>, others: readonly FrozenPay[], paidElsewhere: (key: string) => number,
-): number {
-  const now = sumOf(computeLines(frozen.month, p, frozen.basis, inputs, paidElsewhere).lines);
-  const then = sumOf(frozen.lines.filter((l) => l.kind !== 'adjustment'));
-  const settled = others.flatMap((f) => f.lines).filter((l) => l.month === frozen.month && l.kind === 'adjustment').reduce((sum, l) => sum + (l.covers ?? 0), 0);
-  return now - then - settled;
+): Gap {
+  const now = computeLines(frozen.month, p, frozen.basis, inputs, paidElsewhere).lines;
+  const then = frozen.lines.filter((l) => l.kind !== 'adjustment');
+  const done = others.flatMap((f) => f.lines).filter((l) => l.month === frozen.month && l.kind === 'adjustment');
+  const settled = (part: 'covers' | 'employee' | 'employer') => done.reduce((sum, l) => sum + (l[part] ?? 0), 0);
+  const [owed, held] = [contributionsOf(now), contributionsOf(then)];
+  return {
+    amount: sumOf(now) - sumOf(then) - settled('covers'),
+    employee: owed.employee - held.employee - settled('employee'), employer: owed.employer - held.employer - settled('employer'),
+  };
 }
 
 /** Paie complète d'un mois non validé. `gaps` : écarts des mois validés précédents. */
 export function computePay(
   month: string, p: PersonSources, basis: PayBasis, inputs: ReadonlyMap<string, PayInput>,
-  paidElsewhere: (key: string) => number, gaps: readonly { month: string; amount: number }[],
+  paidElsewhere: (key: string) => number, gaps: readonly (Gap & { month: string })[],
 ): PayComputation {
   const { lines, alerts } = computeLines(month, p, basis, inputs, paidElsewhere);
   for (const gap of gaps) {
-    if (gap.amount === 0) continue;
+    if (noGap(gap)) continue;
     const key = `adjust-${gap.month}`;
     const input = inputs.get(key);
     lines.push({
       key, kind: 'adjustment', month: gap.month, amount: input ? 0 : gap.amount, proposed: gap.amount, covers: gap.amount,
+      ...(gap.employee === 0 ? {} : { employee: gap.employee }), ...(gap.employer === 0 ? {} : { employer: gap.employer }),
       overridden: input !== undefined, ...(input?.reason ? { reason: input.reason } : {}),
     });
   }

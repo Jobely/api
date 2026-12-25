@@ -1,5 +1,5 @@
 import {
-  addDays, CompensationSource, computeLines, computePay, divideRound, FrozenPay, gapOf, monthEnd, PayBasis, PayInput, PersonSources,
+  addDays, CompensationSource, computeLines, computePay, ContributionRule, contributionsOf, divideRound, FrozenPay, gapOf, monthEnd, PayBasis, PayInput, PersonSources,
 } from '../src/payroll/pay-engine';
 
 /** Novembre 2026 : commence un dimanche, 21 jours travaillés du lundi au vendredi. */
@@ -143,33 +143,94 @@ describe('Moteur de paie', () => {
 
   describe('écart d\'un mois validé', () => {
     const p = person([comp('hourly', 1000)], { minutes: { '2026-11-02': 480 } });
-    const freeze = (month: string, q: PersonSources, i: Record<string, PayInput> = {}, gaps: { month: string; amount: number }[] = []): FrozenPay =>
+    const freeze = (month: string, q: PersonSources, i: Record<string, PayInput> = {}, gaps: { month: string; amount: number; employee: number; employer: number }[] = []): FrozenPay =>
       ({ month, basis: basis({}, month), lines: computePay(month, q, basis({}, month), inputs(i), none, gaps).lines });
     const more = { ...p, minutes: { ...p.minutes, '2026-11-03': 60 } };
 
     it('heures ajoutées après coup : proposées une seule fois', () => {
       const november = freeze(MONTH, p);
-      expect(gapOf(november, p, inputs(), [], none)).toBe(0);
-      expect(gapOf(november, more, inputs(), [], none)).toBe(1000);
-      const december = freeze('2026-12', more, {}, [{ month: MONTH, amount: 1000 }]);
+      expect(gapOf(november, p, inputs(), [], none).amount).toBe(0);
+      expect(gapOf(november, more, inputs(), [], none).amount).toBe(1000);
+      const december = freeze('2026-12', more, {}, [{ month: MONTH, amount: 1000, employee: 0, employer: 0 }]);
       expect(december.lines.at(-1)).toMatchObject({ key: 'adjust-2026-11', kind: 'adjustment', amount: 1000, covers: 1000 });
-      expect(gapOf(november, more, inputs(), [december], none)).toBe(0);
-      expect(gapOf(december, more, inputs(), [november], none)).toBe(0); // la régularisation n'en crée pas d'autre
+      expect(gapOf(november, more, inputs(), [december], none).amount).toBe(0);
+      expect(gapOf(december, more, inputs(), [november], none).amount).toBe(0); // la régularisation n'en crée pas d'autre
     });
 
     it('écart écarté par l\'entreprise : il ne revient pas', () => {
       const november = freeze(MONTH, p);
-      const december = freeze('2026-12', more, { 'adjust-2026-11': { amount: 0, reason: 'Déjà réglé' } }, [{ month: MONTH, amount: 1000 }]);
+      const december = freeze('2026-12', more, { 'adjust-2026-11': { amount: 0, reason: 'Déjà réglé' } }, [{ month: MONTH, amount: 1000, employee: 0, employer: 0 }]);
       expect(december.lines.at(-1)).toMatchObject({ amount: 0, proposed: 1000, overridden: true });
-      expect(gapOf(november, more, inputs(), [december], none)).toBe(0);
+      expect(gapOf(november, more, inputs(), [december], none).amount).toBe(0);
     });
 
     it('changer un réglage plus tard ne crée pas de faux écart', () => {
       const salaried = person([comp('monthly_salary', 210_000)], { hiredOn: '2026-11-16' });
-      expect(gapOf(freeze(MONTH, salaried), salaried, inputs(), [], none)).toBe(0);
+      expect(gapOf(freeze(MONTH, salaried), salaried, inputs(), [], none).amount).toBe(0);
       const raised = person([comp('monthly_salary', 0, { versions: [{ no: 1, from: '2026-01-01', amount: 210_000 }, { no: 2, from: '2026-11-16', amount: 231_000 }] })], { hiredOn: '2026-11-16' });
-      expect(gapOf(freeze(MONTH, salaried), raised, inputs(), [], none)).toBe(11_000);
-      expect(gapOf(freeze(MONTH, salaried, { 'comp-a': { amount: 100_000 } }), raised, inputs({ 'comp-a': { amount: 100_000 } }), [], none)).toBe(0); // montant décidé à la main
+      expect(gapOf(freeze(MONTH, salaried), raised, inputs(), [], none).amount).toBe(11_000);
+      expect(gapOf(freeze(MONTH, salaried, { 'comp-a': { amount: 100_000 } }), raised, inputs({ 'comp-a': { amount: 100_000 } }), [], none).amount).toBe(0); // montant décidé à la main
+    });
+  });
+
+  describe('cotisations', () => {
+    const rule = (r: Partial<ContributionRule> = {}): ContributionRule => ({
+      id: 'k', name: 'Retraite', mode: 'percent', employee: 4_000, employer: 17_500, types: ['monthly_salary', 'hourly'], bonuses: false, ceiling: null, ...r });
+    const withRules = (...contributions: ContributionRule[]) => basis({ contributions });
+    const salaried = person([comp('monthly_salary', 150_000)]);
+
+    it('pourcentage : la part du collaborateur se retire, celle de l\'entreprise est à part', () => {
+      const r = pay(salaried, {}, withRules(rule()));
+      expect(r.lines.slice(1)).toEqual([
+        { key: 'contrib-k', kind: 'contribution', label: 'Retraite', percent: 4, base: 150_000, amount: -6_000, proposed: -6_000, overridden: false },
+        { key: 'employer-k', kind: 'employer_contribution', label: 'Retraite', percent: 17.5, base: 150_000, amount: 26_250, proposed: 26_250, overridden: false },
+      ]);
+      expect(r.total).toBe(144_000);
+      expect(contributionsOf(r.lines)).toEqual({ employee: 6_000, employer: 26_250 });
+    });
+
+    it('valeur fixe : due en entier, une seule part possible', () => {
+      const r = pay(person([comp('monthly_salary', 210_000)], { hiredOn: '2026-11-16' }), {}, withRules(rule({ mode: 'fixed', employee: 1_500, employer: null })));
+      expect(r.lines.at(-1)).toEqual({ key: 'contrib-k', kind: 'contribution', label: 'Retraite', amount: -1_500, proposed: -1_500, overridden: false });
+      expect(r.total).toBe(108_500);
+    });
+
+    it('base : types choisis, absences et montants décidés ; jamais frais, avances ni retenues', () => {
+      const extras: Record<string, PayInput> = {
+        'extra-1': { kind: 'bonus', label: 'a', amount: 10_000 }, 'extra-2': { kind: 'reimbursement', label: 'b', amount: 5_000 },
+        'extra-3': { kind: 'advance', label: 'c', amount: 20_000 }, 'extra-4': { kind: 'deduction', label: 'd', amount: 1_000 } };
+      const p = person([comp('monthly_salary', 210_000), comp('per_mission', 7_000, { id: 'm' })],
+        { unpaid: [{ start: '2026-11-05', end: '2026-11-05', startHalf: false, endHalf: false }] });
+      const base = (i: Record<string, PayInput>, r: Partial<ContributionRule> = {}) =>
+        pay(p, { ...extras, 'comp-m': { quantity: 200 }, ...i }, withRules(rule(r))).lines.find((l) => l.kind === 'contribution')?.base;
+      expect(base({})).toBe(200_000);
+      expect(base({}, { bonuses: true })).toBe(210_000);
+      expect(base({}, { types: ['per_mission'] })).toBe(14_000);
+      expect(base({ 'absence-a': { amount: 0 } })).toBe(210_000);
+      expect(base({}, { ceiling: 90_000 })).toBe(90_000);
+      expect(base({}, { types: ['stipend'], bonuses: true })).toBeUndefined(); // une prime seule ne crée pas de cotisation
+    });
+
+    it('rien à payer, rien à cotiser ; un montant remplacé garde le calcul proposé', () => {
+      expect(pay(person([comp('hourly', 1_000)]), {}, withRules(rule(), rule({ id: 'f', mode: 'fixed' }))).lines).toHaveLength(1);
+      const r = pay(salaried, { 'contrib-k': { amount: 5_000, reason: 'Accord' }, 'employer-k': { amount: 0 } }, withRules(rule()));
+      expect(r.lines.slice(1)).toMatchObject([{ amount: -5_000, proposed: -6_000, overridden: true, reason: 'Accord' }, { amount: 0, proposed: 26_250, overridden: true }]);
+      expect(r.total).toBe(145_000);
+    });
+
+    it('écart d\'un mois validé : net et cotisations aux taux d\'alors, réglés une seule fois', () => {
+      const old = withRules(rule());
+      const november: FrozenPay = { month: MONTH, basis: old, lines: pay(salaried, {}, old).lines };
+      const absent = { ...salaried, unpaid: [{ start: '2026-11-05', end: '2026-11-05', startHalf: false, endHalf: false }] };
+      const gap = gapOf(november, absent, inputs(), [], none); // 150 000 ÷ 21 = 7 143 de moins
+      expect(gap).toEqual({ amount: -7_143 + 286, employee: -286, employer: -1_250 });
+      const later = basis({ contributions: [rule({ employee: 9_000 })] }, '2026-12');
+      const december = computePay('2026-12', absent, later, inputs(), none, [{ month: MONTH, ...gap }]);
+      expect(december.lines.at(-1)).toMatchObject({ kind: 'adjustment', amount: -6_857, employee: -286, employer: -1_250 });
+      expect(december.lines.find((l) => l.kind === 'contribution')).toMatchObject({ base: 150_000 }); // la régularisation n'y entre pas
+      expect(gapOf(november, absent, inputs(), [{ month: '2026-12', basis: later, lines: december.lines }], none)).toEqual({ amount: 0, employee: 0, employer: 0 });
+      // Paie validée avant l'existence des cotisations : aucun écart inventé.
+      expect(gapOf({ month: MONTH, basis: basis(), lines: pay(salaried).lines }, salaried, inputs(), [], none)).toEqual({ amount: 0, employee: 0, employer: 0 });
     });
   });
 

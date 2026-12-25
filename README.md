@@ -220,7 +220,17 @@ Jobely propose, l'entreprise décide : toute ligne calculée peut être remplac�
 - **Collaborateur** (`payroll.own.view`) : ses paies validées ; une estimation du mois en cours seulement si l'entreprise l'active.
 - **Routes** : `GET/PATCH /payroll/settings`, `GET /payroll/mine[/:month]`, `GET /payroll/months/:month`, `GET …/employees/:id`, `PUT|DELETE …/lines/:key`, `POST|DELETE …/extras[/:id]`, `POST …/prepare`, `POST …/validate`.
 - Codes : `pay_validated`, `pay_changed`, `pay_incomplete`, `pay_not_prepared`, `second_person_required`, `too_many_lines` (409), `own_compensation_forbidden` (403).
-- **Pas encore** : cotisations, versements et documents. Jobely ne fournira aucun taux : l'entreprise créera ses cotisations (pourcentage ou valeur fixe).
+- **Pas encore** : versements et documents.
+
+### Cotisations
+**Jobely ne fournit ni ne conseille aucun taux** : l'entreprise crée les siennes, en nombre libre (100 en cours au plus, garde-fou technique).
+- **Une cotisation** = un nom, un seul mode (pourcentage **ou** montant fixe), une part retenue au collaborateur et/ou une part payée par l'entreprise. L'entreprise choisit les types de rémunération concernés, si les primes comptent, un plafond mensuel facultatif (pourcentage seulement) et les personnes non concernées.
+- **Base** : rémunérations concernées, moins absences non payées, plus heures supplémentaires. Jamais les remboursements, avances, retenues ou régularisations. Une prime seule ne crée pas de cotisation. Un montant fixe est dû en entier dès que la base est positive.
+- **Historique** : un changement ajoute une version à partir d'un mois, passé ou futur ; l'arrêt est définitif (au premier mois ou avant : saisie par erreur, jamais appliquée). **Une paie validée garde ses cotisations** : changer un taux ensuite ne crée pas d'écart. L'écart dû à des heures, une absence ou un salaire modifiés inclut les cotisations, aux règles d'alors.
+- **Dans la paie** : lignes `contribution` (négatives) et `employer_contribution` (hors total, `employerTotal` sur la fiche), modifiables chaque mois comme les autres. Le mois donne le total à reverser par cotisation (`contributions`, régularisations à part). Le collaborateur voit sa part, jamais celle de l'entreprise. Jobely ne déclare et ne verse rien aux caisses.
+- **Accès** : lire = `payroll.estimate.view` ; écrire = `payroll.validate` (finance, propriétaire) et mot de passe confirmé. Nul ne s'exclut lui-même, sauf le propriétaire (contrôlé aussi en base).
+- **Saisies contrôlées deux fois** (API puis contraintes SQL) : nom de 60 caractères sans balise, guillemet ni début de formule ; pourcentage entre 0 et 100, 3 décimales au plus ; montants dans les décimales de la devise. Toutes les requêtes sont paramétrées.
+- **Routes** : `GET|POST /payroll/contributions`, `POST …/:id/changes`, `POST …/:id/end`. Codes : `contribution_name_taken`, `contribution_ended`, `too_many_lines` (409).
 
 ## Paiement
 - **Page hébergée par le prestataire** : ni l'application ni l'API ne voient un numéro de carte. `POST /subscription/invoices/:id/pay` renvoie l'adresse à ouvrir dans le navigateur ; un double clic ou une reprise rendent la même page.
@@ -333,6 +343,8 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 | GET | `/payroll/compensations/:employeeId` | Montants et historique d'une personne ; consultation journalisée |
 | POST | `/payroll/compensations/:employeeId` | Ajoute une rémunération (`compensation.configure`, mot de passe confirmé) |
 | POST | `/payroll/compensations/:employeeId/:id/changes`, `/end` | Nouveau montant à une date ; arrêt ou annulation |
+| GET | `/payroll/contributions` | Cotisations de l'entreprise : règles actuelles, à venir, passées (`payroll.estimate.view`) |
+| POST | `/payroll/contributions`, `/:id/changes`, `/:id/end` | Crée, change à partir d'un mois, arrête (`payroll.validate`, mot de passe confirmé) |
 | GET | `/subscription` | État, formule, date payée, renouvellement attendu (`renewalDue`), changement prévu, usage, demande en attente (`subscriptions.view`) |
 | GET | `/subscription/plans` | Formules publiques et prix de la région ; `prices` vide : sur demande |
 | POST | `/subscription/quote` | Devis sans engagement (`planId` + `interval`, ou vide pour le renouvellement) ; `subscriptions.manage` |

@@ -3,7 +3,7 @@ import { sql } from 'kysely';
 import { DbService, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
 import {
-  addDays, addMonths, computePay, FrozenPay, gapOf, monthEnd, monthStart, PayAlert, PayBasis, PayInput, PayLine, PersonSources,
+  addDays, addMonths, computePay, ContributionRule, FrozenPay, Gap, gapOf, monthEnd, monthStart, noGap, PayAlert, PayBasis, PayInput, PayLine, PersonSources,
 } from './pay-engine';
 import { PayrollCrypto } from './payroll-crypto';
 import type { PayrollSettings } from './payroll-settings';
@@ -35,11 +35,12 @@ export interface PersonPay {
   /** Empreinte de ce qui est affiché, renvoyée au moment de préparer ou valider. */
   version: string;
   /** Paie validée : écart apparu depuis, proposé sur un mois suivant. */
-  gap: number;
+  gap: Gap;
   /** Rien à payer ni à décider ce mois-ci. */
   empty: boolean;
   hasHourly: boolean;
 }
+const NO_GAP: Gap = { amount: 0, employee: 0, employer: 0 };
 
 interface Sheet { month: string; stored: StoredPay }
 
@@ -72,19 +73,21 @@ export class PaySources {
     const { rows: calendar } = await sql<{ day: string; worked: number }>`
       select d::date::text as day, absence.count_days(${ctx.companyId}, d::date, d::date, false, false)::float8 as worked
       from generate_series(${first}::timestamp, ${last}::timestamp, interval '1 day') d`.execute(trx);
-    const basis: PayBasis = {
+    const common: PayBasis = {
       calendar: Object.fromEntries(calendar.filter((d) => d.worked > 0).map((d) => [d.day, d.worked])),
       weeklyMinutes: Math.round(settings.overtimeWeeklyHours * 60), overtimePercent: settings.overtimePercent,
     };
 
-    const { compensations, inputs, sheets } = await this.db.asPayroll(trx, async () => ({
+    const { compensations, inputs, sheets, contributions } = await this.db.asPayroll(trx, async () => ({
       compensations: await this.compensations(trx, ctx, employeeId),
       inputs: await this.inputs(trx, ctx, from, last, employeeId),
       sheets: await this.sheets(trx, ctx, employeeId),
+      contributions: await this.contributions(trx, first),
     }));
 
     return people.flatMap((row) => {
       const { hiredOn, leftOn, ...person } = row;
+      const basis: PayBasis = { ...common, contributions: contributions.filter((c) => !c.excluded.includes(person.id)).map((c) => c.rule) };
       const own: PersonSources = {
         hiredOn, leftOn, compensations: compensations.get(person.id) ?? [],
         minutes: Object.fromEntries(minutes.filter((m) => m.employee === person.id).map((m) => [m.day, m.minutes])),
@@ -102,13 +105,13 @@ export class PaySources {
       if (stored?.status === 'validated') {
         const change = gap(validated.find((f) => f.month === month)!);
         return [{
-          person, stored, basis: stored.basis, lines: stored.lines, total: stored.total, alerts: change === 0 ? [] : [{ code: 'changed_since' as const }],
+          person, stored, basis: stored.basis, lines: stored.lines, total: stored.total, alerts: noGap(change) ? [] : [{ code: 'changed_since' as const }],
           version: this.version(stored.lines, stored.total), gap: change, empty: false, hasHourly,
         }];
       }
 
       const gaps = validated.filter((f) => f.month < month && f.month >= from.slice(0, 7)).sort((a, b) => a.month.localeCompare(b.month))
-        .map((f) => ({ month: f.month, amount: gap(f) }));
+        .map((f) => ({ month: f.month, ...gap(f) }));
       const pay = computePay(month, own, basis, inputsOf(month), paidElsewhere(month), gaps);
       const waiting = pendingHours.find((h) => h.employee === person.id)?.count ?? 0;
       if (hasHourly && waiting > 0) pay.alerts.push({ code: 'hours_pending', count: waiting });
@@ -117,7 +120,7 @@ export class PaySources {
       const empty = pay.lines.every((l) => l.amount === 0 && !l.overridden && l.kind === 'compensation' && l.type === 'fixed_contract');
       const away = (leftOn !== null && leftOn < first) || (hiredOn !== null && hiredOn > last);
       if (away && empty && !stored) return [];
-      return [{ person, stored, basis, ...pay, version: this.version(pay.lines, pay.total), gap: 0, empty, hasHourly }];
+      return [{ person, stored, basis, ...pay, version: this.version(pay.lines, pay.total), gap: NO_GAP, empty, hasHourly }];
     });
   }
 
@@ -146,6 +149,19 @@ export class PaySources {
       item.versions.push({ no: r.no, from: r.from, amount: p ? Number(p.amountMinor) : null });
     }
     return byEmployee;
+  }
+
+  /** Cotisations en vigueur ce mois-là : date d'effet la plus récente, puis dernière saisie. */
+  private async contributions(trx: Trx, first: string): Promise<{ rule: ContributionRule; excluded: string[] }[]> {
+    const { rows } = await sql<ContributionRule & { excluded: string[] }>`
+      select c.id, v.name, v.mode, v.base_types as types, v.include_bonuses as bonuses, v.ceiling_minor::float8 as ceiling,
+             coalesce(v.employee_percent * 1000, v.employee_minor)::float8 as employee, coalesce(v.employer_percent * 1000, v.employer_minor)::float8 as employer,
+             array(select x.employee_id::text from payroll.contribution_exclusion x where x.version_id = v.id) as excluded
+      from payroll.contribution c
+      cross join lateral (select * from payroll.contribution_version w where w.contribution_id = c.id and w.effective_from <= ${first}::date
+                          order by w.effective_from desc, w.version_no desc limit 1) v
+      where c.ended_from is null or c.ended_from > ${first}::date order by c.created_at, c.id`.execute(trx);
+    return rows.map(({ excluded, ...rule }) => ({ rule, excluded }));
   }
 
   /** Dernière version de chaque saisie, par personne et par mois, dans l'ordre où les lignes ont été ajoutées. */

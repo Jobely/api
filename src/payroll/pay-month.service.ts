@@ -10,7 +10,7 @@ import { mapPgError } from '../common/pg-error';
 import { DbService, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
 import type { AddPayExtraDto, PayrollSettingsDto, SeenPayDto, SetPayLineDto } from './dto/pay-month.dto';
-import { BLOCKING, monthEnd, monthStart, PayAlert, PayInput, PayLine } from './pay-engine';
+import { BLOCKING, contributionsOf, monthEnd, monthStart, PayAlert, PayInput, PayLine } from './pay-engine';
 import { inputContext, PaySources, PersonPay, sheetContext, totalContext } from './pay-sources';
 import { PayrollCrypto } from './payroll-crypto';
 import { loadPayrollSettings, PayrollSettings, SETTING_KEYS } from './payroll-settings';
@@ -21,8 +21,8 @@ const MAX_EXTRAS = 50;
 export type PayStatus = 'open' | 'prepared' | 'validated';
 interface Person { id: string; firstName: string; lastName: string }
 /** Ligne telle qu'affichée : montants en texte décimal exact, déductions négatives. */
-export type PayLineView = Omit<PayLine, 'amount' | 'proposed' | 'rate' | 'agreed' | 'alreadyPaid' | 'covers' | 'quantity'> & {
-  amount: string | null; proposed: string | null; rate?: string; agreed?: string; alreadyPaid?: string; quantity?: string;
+export type PayLineView = Omit<PayLine, 'amount' | 'proposed' | 'rate' | 'agreed' | 'alreadyPaid' | 'covers' | 'quantity' | 'base' | 'employee' | 'employer'> & {
+  amount: string | null; proposed: string | null; rate?: string; agreed?: string; alreadyPaid?: string; quantity?: string; base?: string; employee?: string; employer?: string;
   /** Ce qui peut être saisi : 'dismiss' = écarter la régularisation, 'remove' = supprimer la ligne ajoutée. */
   editable: 'amount' | 'quantity' | 'minutes' | 'dismiss' | 'remove';
 };
@@ -45,12 +45,17 @@ export interface PayMonth {
   fourEyes: boolean;
   total: string; // paies calculées, validées ou non
   items: PayItem[];
+  /** Cotisations à reverser par l'entreprise. id null : régularisations de mois validés. */
+  contributions: ContributionTotal[];
   /** Personnes sans rien à payer : bénévoles, sans rémunération, forfait sans versement. */
   others: Person[];
 }
+export interface ContributionTotal { id: string | null; name: string | null; employee: string; employer: string }
 export interface PaySheet extends PayItem {
   month: string;
   currency: string;
+  /** Cotisations à la charge de l'entreprise, hors total ; null : aucune. */
+  employerTotal: string | null;
   canEdit: boolean;
   lines: PayLineView[];
   /** Paie validée : écart apparu depuis, proposé sur un mois suivant. */
@@ -61,7 +66,7 @@ export interface PaySheet extends PayItem {
   validatedAt: Date | null;
 }
 export interface OwnPay { month: string; currency: string; total: string; validatedAt: Date | null; lines: OwnPayLine[] }
-type OwnPayLine = Pick<PayLineView, 'key' | 'kind' | 'type' | 'label' | 'amount' | 'rate' | 'minutes' | 'quantity' | 'days' | 'ofDays' | 'percent' | 'month'>;
+type OwnPayLine = Pick<PayLineView, 'key' | 'kind' | 'type' | 'label' | 'amount' | 'rate' | 'minutes' | 'quantity' | 'days' | 'ofDays' | 'percent' | 'base' | 'month'>;
 
 interface Meta { ip?: string; userAgent?: string }
 interface Company { currency: string; digits: number; currentMonth: string }
@@ -370,6 +375,7 @@ export class PayMonthService {
       month, currency: company.currency, warnings, fourEyes: settings.fourEyes,
       total: money(shown.reduce((sum, p) => sum + p.total, 0), company)!,
       items: shown.map((p) => this.item(ctx, p, settings, actor, company)),
+      contributions: contributionTotals(shown.flatMap((p) => p.lines), company),
       others: pays.filter((p) => p.empty).map(({ person: { id, firstName, lastName } }) => ({ id, firstName, lastName })),
     };
   }
@@ -384,26 +390,42 @@ export class PayMonthService {
       ...item, month, currency: company.currency,
       canEdit: actor.configure && item.status !== 'validated' && (!item.isOwn || actor.owner),
       lines: pay.lines.map((l) => lineView(l, company)),
-      gap: pay.gap === 0 ? null : money(pay.gap, company),
+      employerTotal: pay.lines.some((l) => l.kind === 'employer_contribution') ? money(contributionsOf(pay.lines).employer, company) : null,
+      gap: pay.gap.amount === 0 ? null : money(pay.gap.amount, company),
       preparedBy: pay.stored?.preparedBy ?? null, preparedAt: pay.stored?.preparedAt ?? null,
       validatedBy: pay.stored?.validatedBy ?? null, validatedAt: pay.stored?.validatedAt ?? null,
     };
   }
 
-  /** Ni motif interne, ni valeur proposée, ni alerte. */
+  /** Ni motif interne, ni valeur proposée, ni alerte, ni part de l'entreprise. */
   private ownView(month: string, pay: PersonPay, company: Company): OwnPay {
     return {
       month, currency: company.currency, total: money(pay.total, company)!, validatedAt: pay.stored?.validatedAt ?? null,
-      lines: pay.lines.filter((l) => l.amount !== 0).map((l) => {
-        const { key, kind, type, label, amount, rate, minutes, quantity, days, ofDays, percent, month: of } = lineView(l, company);
+      lines: pay.lines.filter((l) => l.amount !== 0 && l.kind !== 'employer_contribution').map((l) => {
+        const { key, kind, type, label, amount, rate, minutes, quantity, days, ofDays, percent, base, month: of } = lineView(l, company);
         // Une ligne remplacée ne se retrouve pas à partir de ses données : seul le montant est montré.
-        return l.overridden && editableField(l) === 'amount' ? { key, kind, type, label, amount } : { key, kind, type, label, amount, rate, minutes, quantity, days, ofDays, percent, month: of };
+        return l.overridden && editableField(l) === 'amount' ? { key, kind, type, label, amount } : { key, kind, type, label, amount, rate, minutes, quantity, days, ofDays, percent, base, month: of };
       }),
     };
   }
 }
 
 const isBlocked = (pay: PersonPay) => pay.alerts.some((a) => BLOCKING.includes(a.code));
+
+/** Par cotisation, puis les régularisations retenues. */
+function contributionTotals(lines: readonly PayLine[], company: Company): ContributionTotal[] {
+  const totals = new Map<string | null, { name: string | null; employee: number; employer: number }>();
+  const add = (id: string | null, name: string | null, employee: number, employer: number) => {
+    const t = totals.get(id) ?? { name, employee: 0, employer: 0 };
+    totals.set(id, { name: t.name, employee: t.employee + employee, employer: t.employer + employer });
+  };
+  for (const l of lines) {
+    if (l.kind === 'contribution') add(l.key.slice('contrib-'.length), l.label ?? null, -(l.amount ?? 0), 0);
+    else if (l.kind === 'employer_contribution') add(l.key.slice('employer-'.length), l.label ?? null, 0, l.amount ?? 0);
+  }
+  for (const l of lines) if (l.kind === 'adjustment' && !l.overridden && (l.employee || l.employer)) add(null, null, l.employee ?? 0, l.employer ?? 0);
+  return [...totals].map(([id, t]) => ({ id, name: t.name, employee: money(t.employee, company)!, employer: money(t.employer, company)! }));
+}
 
 function editableField(l: PayLine): PayLineView['editable'] {
   if (l.key.startsWith('extra-')) return 'remove';
@@ -418,10 +440,12 @@ function money(minor: number | null | undefined, { digits }: Company): string | 
 }
 
 function lineView(l: PayLine, company: Company): PayLineView {
-  const { amount, proposed, rate, agreed, alreadyPaid, covers: _covers, quantity, ...rest } = l;
+  const { amount, proposed, rate, agreed, alreadyPaid, covers: _covers, quantity, base, employee, employer, ...rest } = l;
   return {
     ...rest, amount: money(amount, company), proposed: money(proposed, company), editable: editableField(l),
     ...(rate === undefined ? {} : { rate: money(rate, company)! }), ...(agreed === undefined ? {} : { agreed: money(agreed, company)! }),
+    ...(base === undefined ? {} : { base: money(base, company)! }), ...(employee === undefined ? {} : { employee: money(employee, company)! }),
+    ...(employer === undefined ? {} : { employer: money(employer, company)! }),
     ...(alreadyPaid === undefined ? {} : { alreadyPaid: money(alreadyPaid, company)! }), ...(quantity === undefined ? {} : { quantity: fromMinor(quantity, 2) }),
   };
 }
