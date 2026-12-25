@@ -155,12 +155,9 @@ describe('Congés : organisation et soldes', () => {
       expect(await audits('leave.balance_adjust')).toEqual([{ details: { movementId: expect.any(String), own: true } }]);
     });
 
-    it('refuse une correction incomplète, un type sans solde ou une fiche archivée', async () => {
+    it('refuse une correction incomplète ou un type sans solde', async () => {
       for (const bad of [{ days: 0 }, { days: 1.234 }, { days: 1000 }, { reason: '  ' }, { typeId: (await typeOf('Maladie')).id }])
         expect(code(await adjust(hr, kossi.employeeId, 1, bad))).toEqual([400, 'validation_error']);
-      const gone = await t.addEmployee(owner, { status: 'archived' });
-      expect((await adjust(hr, gone, 1)).status).toBe(409);
-      expect((await balances(hr, gone)).body.canAdjust).toBe(false);
     });
 
     it('un collègue, un responsable ou un administrateur ne voit pas le solde d\'un autre', async () => {

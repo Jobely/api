@@ -111,8 +111,8 @@ describe('Permissions et accès lié à l\'abonnement', () => {
     ['canceled', null, 'future', 'future', 402], ['expired', null, 'future', 'future', 402],
   ] as const)('abonnement %s (essai : %s, payé : %s, grâce : %s) → %i', async (status, trial, paid, grace, expected) => {
     const date = (d: string | null) => (d === 'future' ? future() : d === 'past' ? past() : null);
-    const graceEnd = date(grace);
-    await t.setSubscription(owner, status, date(trial), date(paid), graceEnd);
+    const paidEnd = date(paid); // avant la grâce : elle ne peut pas finir plus tôt, même d'une milliseconde
+    await t.setSubscription(owner, status, date(trial), paidEnd, date(grace));
     expect((await t.get('/probe/view', owner)).status).toBe(expected);
   });
 

@@ -4,14 +4,16 @@ import { Auth } from '../auth/jwt-auth.guard';
 import { RequirePermission } from '../auth/permission.guard';
 import { UuidPipe } from '../common/uuid.pipe';
 import type { RequestContext } from '../database/request-context';
-import { AdjustBalanceDto, BalanceQueryDto, CreateLeaveTypeDto, HolidayDto, HolidayYearDto, LeavePolicyDto, UpdateLeaveTypeDto } from './dto/leave.dto';
+import { AdjustBalanceDto, BalanceQueryDto, CreateLeaveTypeDto, HolidayDto, HolidayYearDto, LeavePolicyDto, LimitCarryOverDto, UpdateLeaveTypeDto, YearEndQueryDto, YearParam } from './dto/leave.dto';
 import { LeaveBalancesService } from './leave-balances.service';
 import { LeaveSetupService } from './leave-setup.service';
+import { LeaveYearEndService } from './leave-year-end.service';
 
 @ApiTags('leave')
 @Controller('leave')
 export class LeaveController {
-  constructor(private readonly setup: LeaveSetupService, private readonly balances: LeaveBalancesService) {}
+  constructor(private readonly setup: LeaveSetupService, private readonly balances: LeaveBalancesService,
+    private readonly yearEnds: LeaveYearEndService) {}
 
   @Get('settings')
   @RequirePermission('leave.manage_types')
@@ -68,5 +70,20 @@ export class LeaveController {
   @RequirePermission('leave.adjust_balance')
   adjust(@Auth() ctx: RequestContext, @Body() dto: AdjustBalanceDto, @Ip() ip: string, @Headers('user-agent') userAgent?: string) {
     return this.balances.adjust(ctx, dto, { ip, userAgent });
+  }
+
+  @Get('year-end/:year')
+  @RequirePermission('leave.adjust_balance')
+  yearEnd(@Auth() ctx: RequestContext, @Param() { year }: YearParam, @Query() { keepDays }: YearEndQueryDto,
+    @Ip() ip: string, @Headers('user-agent') userAgent?: string) {
+    return this.yearEnds.get(ctx, year, keepDays, { ip, userAgent });
+  }
+
+  @Post('year-end/:year')
+  @HttpCode(200)
+  @RequirePermission('leave.adjust_balance')
+  limitCarryOver(@Auth() ctx: RequestContext, @Param() { year }: YearParam, @Body() dto: LimitCarryOverDto,
+    @Ip() ip: string, @Headers('user-agent') userAgent?: string) {
+    return this.yearEnds.limit(ctx, year, dto, { ip, userAgent });
   }
 }

@@ -171,7 +171,7 @@ Plan validé en 3 lots : 1. déclarer (fait) ; 2. valider et nommer un responsab
 - Refus : fiche sans compte (`manager_without_account`), boucle hiérarchique (`manager_cycle`), se nommer responsable sans avoir déjà le droit de contrôler. Archiver un responsable libère ses collaborateurs ; le réintégrer ne lui rend pas ce rôle.
 
 ## Congés et absences
-Plan validé en 3 lots : 1. types, jours fériés, soldes (fait) ; 2. demander, déclarer, valider (fait) ; 3. report de fin d'année, départs, récapitulatif du mois.
+Plan validé en 3 lots : 1. types, jours fériés, soldes (fait) ; 2. demander, déclarer, valider (fait) ; 3. fin d'année, départs, récapitulatif du mois (fait).
 
 **Principe : Jobely propose et avertit, l'entreprise décide.** Ce qui pourrait être une interdiction est un réglage par type d'absence.
 
@@ -181,14 +181,17 @@ Plan validé en 3 lots : 1. types, jours fériés, soldes (fait) ; 2. demander, 
 - **Solde** = somme de mouvements jamais modifiés (`absence.leave_ledger_entry`). Solde de départ et corrections : RH ou propriétaire, motif obligatoire visible par l'intéressé, audit. Nul ne corrige le sien, sauf le propriétaire (tracé). Un solde négatif est permis.
 - **Crédit mensuel** (`absence.credit_leave`, toutes les heures, rôle `jobly_scheduler`) : à la fin du mois, à l'heure de l'entreprise, une seule fois par personne et par mois, avec rattrapage après une panne. Arrivée en cours de mois : au prorata, arrondi à la demi-journée. Il commence avec le mois où le taux est fixé, sans rétroactivité ; seules les fiches non archivées au moment du crédit sont créditées. Une absence non payée ne réduit pas le crédit : à corriger à la main.
 - **Taux proposé** par pays en base (`absence.country_default`) : Togo 2,5 jours, **à faire confirmer par un juriste ou un comptable**. Autre pays : aucun crédit tant que l'entreprise n'a pas saisi de taux.
-- **Droits** : l'organisation demande `leave.manage_types` sur **toute l'entreprise** ; les soldes d'un autre, `leave.adjust_balance` sur ce collaborateur (sinon 404, tentative auditée). Codes : 409 `leave_type_name_taken`, `holiday_exists`, `own_balance_forbidden`.
+- **Droits** : l'organisation demande `leave.manage_types` sur **toute l'entreprise** ; les soldes d'un autre, `leave.adjust_balance` sur ce collaborateur (sinon 404, tentative auditée). Codes : 409 `leave_type_name_taken`, `holiday_exists`, `own_balance_forbidden`, `year_not_ended`.
 - **Demander** (`POST /leave/requests`) : un jour, plusieurs ou une demi-journée ; pas encore de permission de quelques heures. L'aperçu renvoie les jours décomptés, le solde et les problèmes ; seuls ceux marqués `blocking` empêchent l'envoi : aucun jour décompté, délai dépassé, deux absences de la même personne aux mêmes dates, solde insuffisant si l'entreprise l'a choisi. Heures déjà déclarées ou solde négatif : simple avertissement.
 - **Accordée d'emblée** : une simple déclaration, une absence saisie pour un autre par qui peut l'accorder (motif obligatoire, audit), celle du propriétaire (audit). Le responsable direct suit le délai du type ; les RH et le propriétaire non.
 - **Décider** : responsable direct, RH ou propriétaire, en une étape ; refus motivé. Ils voient les collègues absents ou en demande aux mêmes dates et un solde insuffisant, sans être bloqués. Nul ne décide des siennes, sauf le propriétaire.
 - **Revenir en arrière** : retrait libre avant l'accord ; ensuite le responsable, les RH ou le propriétaire annulent avec un motif et les jours sont rendus. L'auteur d'une simple déclaration peut l'annuler lui-même, avec un motif.
 - **Confidentialité** : le type masqué n'est visible que de l'intéressé, des RH et du propriétaire ; le responsable voit « absence », les dates et le message. Un collaborateur ne voit pas les absences de ses collègues.
 - **Écriture** : une demande ne change que par `absence.submit_leave`, `decide_leave` et `cancel_leave` ; chaque étape est conservée dans `absence.leave_request_event`. Codes : 409 `leave_overlap`, `leave_balance_insufficient`, `leave_not_actionable`, `own_leave_forbidden`.
-- **Limites connues** : pas de notification ; une absence dans un mois d'heures clôturé n'est pas signalée (lot 3) ; listes limitées aux 100 dernières demandes.
+- **Fin d'année** : tout solde est reporté d'office, sans écriture ni tâche automatique. Les RH ou le propriétaire peuvent fixer un maximum et choisir à qui il s'applique (`absence.limit_carry_over`, motif visible, audit) ; seulement une fois l'année finie et décembre crédité, sans jamais retirer plus que le solde actuel. La légalité d'un tel retrait est **à vérifier par l'entreprise**.
+- **Départ** (archivage) : la base solde les congés dans la même transaction (`absence.settle_departure`, déclencheur sur `hr.employee`) : dernier mois au prorata, crédit reçu pour des jours d'après le départ retiré, demandes en attente et absences suivantes annulées, jours rendus. `GET /employees/:id/departure` montre le résultat avant. Le solde final reste corrigeable, par exemple une fois payé. Réintégration le mois même : le solde d'avant revient ; plus tard, le solde de départ reste. Les absences annulées ne reviennent pas.
+- **Récapitulatif du mois** (`GET /time-periods/:month`) : jours d'absence de chacun par type, demandes en attente, absences changées depuis la clôture. Rien de cela n'empêche de clôturer, ni de saisir une absence dans un mois clôturé (avertissement).
+- **Limites connues** : pas de notification ; listes limitées aux 100 dernières demandes ; un collaborateur réintégré en cours de mois est crédité du mois entier (à corriger à la main).
 
 ## Paiement
 - **Page hébergée par le prestataire** : ni l'application ni l'API ne voient un numéro de carte. `POST /subscription/invoices/:id/pay` renvoie l'adresse à ouvrir dans le navigateur ; un double clic ou une reprise rendent la même page.
@@ -283,6 +286,9 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 | POST, DELETE | `/leave/holidays`, `/leave/holidays/:id` | Ajoute ou supprime un jour férié |
 | GET | `/leave/balances?employeeId=` | Soldes et 50 derniers mouvements, les siens par défaut |
 | POST | `/leave/balances/adjust` | Ajoute ou retire des jours, avec un motif |
+| GET | `/leave/year-end/:year?keepDays=` | Soldes au 31 décembre, et ce qui dépasse un maximum |
+| POST | `/leave/year-end/:year` | Retire les jours au-delà du maximum, aux personnes choisies |
+| GET | `/employees/:id/departure?leftOn=` | Effets d'un départ sur les congés, sans rien enregistrer |
 | GET | `/leave/types` | Types d'absence proposés |
 | POST | `/leave/requests/preview` | Jours décomptés, solde et avertissements, sans rien enregistrer |
 | POST | `/leave/requests` | Demande, déclare, ou enregistre pour un autre (`employeeId`) |

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { sql } from 'kysely';
+import { RawBuilder, sql } from 'kysely';
 import { writeAudit } from '../audit/audit';
 import type { PermissionCode } from '../auth/permission.guard';
 import { apiError } from '../common/api-error';
@@ -17,7 +17,7 @@ const MAX_COLLEAGUES = 5;
 export interface LeaveTypeChoice { id: string; name: string; needsApproval: boolean; requiresBalance: boolean; isPaid: boolean }
 
 /** `blocking` : l'envoi serait refusé. Sinon Jobely avertit, l'entreprise décide. */
-export interface LeaveIssue { code: 'no_counted_day' | 'too_old' | 'overlap' | 'balance_insufficient' | 'hours_declared'; blocking: boolean }
+export interface LeaveIssue { code: 'no_counted_day' | 'too_old' | 'overlap' | 'balance_insufficient' | 'hours_declared' | 'month_closed'; blocking: boolean }
 
 export interface LeavePreview {
   days: number;
@@ -55,6 +55,8 @@ export interface LeaveItem {
 export interface LeaveAdvice {
   balanceInsufficient: boolean;
   hoursDeclared: boolean;
+  /** Les heures d'un des mois touchés sont déjà clôturées. */
+  monthClosed: boolean;
   absentCount: number;
   absent: { firstName: string; lastName: string; start: string; end: string; pending: boolean }[];
 }
@@ -84,7 +86,7 @@ export class LeaveRequestsService {
     return this.forEmployee(ctx, dto, meta, async (trx, employeeId, own) => {
       const { rows } = await sql<{
         days: number; needsApproval: boolean; requiresBalance: boolean; blocks: boolean; current: number; available: number;
-        tooOld: boolean; overlap: boolean; hours: boolean; seesBalance: boolean; owner: boolean;
+        tooOld: boolean; overlap: boolean; hours: boolean; closed: boolean; seesBalance: boolean; owner: boolean;
       }>`
         select absence.count_days(t.company_id, ${dto.start}::date, ${dto.end}::date, ${dto.startHalf}, ${dto.endHalf})::float8 as days,
                t.needs_approval as "needsApproval", t.requires_balance as "requiresBalance", t.overdraw = 'block' as blocks,
@@ -98,6 +100,7 @@ export class LeaveRequestsService {
                              ${dto.end}::date + case when ${dto.endHalf} then interval '12 hours' else interval '24 hours' end)) as overlap,
                exists (select 1 from worktime.time_entry w where w.employee_id = ${employeeId} and not w.is_cancelled
                  and w.work_date between ${dto.start}::date and ${dto.end}::date) as hours,
+               ${this.monthClosed(sql`${dto.start}::date`, sql`${dto.end}::date`)} as closed,
                ${own} or iam.can(${ctx.membershipId}, 'leave.adjust_balance', ${employeeId}) as "seesBalance",
                iam.is_owner(${ctx.membershipId}) as owner
         from absence.leave_type t where t.id = ${dto.typeId} and t.is_active`.execute(trx);
@@ -109,6 +112,7 @@ export class LeaveRequestsService {
       if (p.overlap) issues.push({ code: 'overlap', blocking: true });
       if (p.requiresBalance && p.available < p.days) issues.push({ code: 'balance_insufficient', blocking: p.blocks });
       if (p.hours) issues.push({ code: 'hours_declared', blocking: false });
+      if (p.closed) issues.push({ code: 'month_closed', blocking: false });
       return {
         days: p.days, immediate: !p.needsApproval || !own || p.owner, issues,
         balance: p.requiresBalance && p.seesBalance
@@ -205,14 +209,17 @@ export class LeaveRequestsService {
     throw result.refused === 'denied' ? apiError.permissionDenied() : apiError.employeeNotFound();
   }
 
-  /** `write` renvoie l'action à tracer dans l'audit, s'il y en a une. */
+  /**
+   * La fiche est verrouillée avant la demande, comme dans un archivage : pas d'interblocage entre une décision et un départ.
+   * `write` renvoie l'action à tracer dans l'audit, s'il y en a une.
+   */
   private async onRequest(
     ctx: RequestContext, id: string, meta: Meta, write: (trx: Trx, own: boolean) => Promise<string | undefined>, needed?: PermissionCode,
   ): Promise<LeaveDetail> {
     const result = await this.db.withContext(ctx, async (trx) => {
       const { rows } = await sql<{ own: boolean; review: boolean }>`
         select e.membership_id is not distinct from ${ctx.membershipId}::uuid as own, iam.can(${ctx.membershipId}, 'leave.review', e.id) as review
-        from absence.leave_request r join hr.employee e on e.id = r.employee_id where r.id = ${id}`.execute(trx);
+        from absence.leave_request r join hr.employee e on e.id = r.employee_id where r.id = ${id} for key share of e`.execute(trx);
       if (!rows[0]) return null;
       const { own, review } = rows[0];
       if (!review && (needed || !own)) {
@@ -235,8 +242,13 @@ export class LeaveRequestsService {
     return writeAudit(trx, ctx, { action, resourceType: 'leave_request', resourceId: r.id, ...meta, details: { employeeId: r.employee.id, own: r.own } });
   }
 
+  private monthClosed(start: RawBuilder<unknown>, end: RawBuilder<unknown>) {
+    return sql`exists (select 1 from worktime.time_period c where c.status = 'closed' and c.period && daterange(${start}, ${end}, '[]'))`;
+  }
+
+  /** Collaborateurs en poste que l'utilisateur encadre. */
   private scope(ctx: RequestContext) {
-    return sql`(select p.id from hr.employee p where iam.can(${ctx.membershipId}, 'leave.review', p.id))`;
+    return sql`(select p.id from hr.employee p where p.status <> 'archived' and iam.can(${ctx.membershipId}, 'leave.review', p.id))`;
   }
 
   private toDecide(ctx: RequestContext) {
@@ -289,6 +301,7 @@ export class LeaveRequestsService {
                where b.employee_id = r.employee_id and b.leave_type_id = r.leave_type_id), 0) < r.quantity as "balanceInsufficient",
              exists (select 1 from worktime.time_entry w where w.employee_id = r.employee_id and not w.is_cancelled
                and w.work_date between r.starts_on and r.ends_on) as "hoursDeclared",
+             ${this.monthClosed(sql`r.starts_on`, sql`r.ends_on`)} as "monthClosed",
              coalesce(a.n, 0)::integer as "absentCount", coalesce(a.people, '[]'::json) as absent
       from absence.leave_request r
       join absence.leave_type t on t.id = r.leave_type_id

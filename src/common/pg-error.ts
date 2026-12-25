@@ -37,6 +37,7 @@ export function mapPgError(e: unknown): unknown {
     case 'JB054': return apiError.invalidField('end', 'noCountedDay');
     case 'JB055': return apiError.invalidField('typeId', 'exists');
     case 'JB056': return apiError.conflict('own_leave_forbidden', 'Votre demande doit être traitée par quelqu\'un d\'autre.');
+    case 'JB057': return apiError.conflict('year_not_ended', 'Cette année n\'est pas terminée.');
     case 'JB051': return apiError.conflict('own_balance_forbidden', 'Votre solde doit être corrigé par quelqu\'un d\'autre.');
   }
   switch (e.constraint) {

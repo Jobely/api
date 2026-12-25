@@ -31,6 +31,16 @@ export interface EmployeeDetail extends EmployeeSummary {
   department: { id: string; name: string } | null;
 }
 
+/** Ce qu'un départ à cette date fera aux congés. */
+export interface DeparturePreview {
+  leftOn: string | null; // null : la personne n'a pas encore commencé
+  /** Demandes en attente et absences accordées après le départ : annulées, jours rendus. */
+  pendingRequests: number;
+  futureAbsences: number;
+  /** Soldes à la date de départ, dernier mois au prorata ; `null` : l'utilisateur ne gère pas les soldes. */
+  balances: { typeId: string; name: string; days: number }[] | null;
+}
+
 /** Colonnes communes : jamais de donnée privée (hr.employee_private) ni de rémunération. */
 const summaryColumns = sql`
   e.id, e.first_name as "firstName", e.last_name as "lastName", e.job_title as "jobTitle", e.status,
@@ -142,9 +152,41 @@ export class EmployeesService {
     }
   }
 
+  /** Mêmes calculs que l'archivage (absence.settle_departure), sans rien écrire. */
+  async departure(ctx: RequestContext, id: string, leftOn: string | undefined, meta: Meta): Promise<DeparturePreview> {
+    const preview = await this.db.withContext(ctx, async (trx) => {
+      const employee = await lockEmployeeInScope(trx, ctx, id, 'employees.archive', meta);
+      if (!employee) return null;
+      if (employee.status === 'archived') throw apiError.employeeArchived();
+      const { rows: [d] } = await sql<{ left: string; started: boolean; future: boolean; early: boolean; seesBalances: boolean }>`
+        select coalesce(${leftOn ?? null}::date, least(c.today, e.hired_on - 1), c.today)::text as left, e.hired_on is null or e.hired_on <= c.today as started,
+               coalesce(${leftOn ?? null}::date > c.today, false) as future, coalesce(${leftOn ?? null}::date < e.hired_on, false) as early,
+               iam.can(${ctx.membershipId}, 'leave.adjust_balance', e.id) as "seesBalances"
+        from hr.employee e cross join lateral (
+          select (now() at time zone app.safe_timezone(p.default_timezone))::date as today from platform.company p where p.id = e.company_id) c
+        where e.id = ${id}`.execute(trx);
+      if (d.future) throw apiError.invalidField('leftOn', 'maxToday');
+      if (d.early) throw apiError.invalidField('leftOn', 'notBeforeHiredOn');
+      const { rows: [counts] } = await sql<{ pendingRequests: number; futureAbsences: number }>`
+        select (count(*) filter (where status = 'pending'))::integer as "pendingRequests",
+               (count(*) filter (where status = 'approved'))::integer as "futureAbsences"
+        from absence.departure_cancels(${id}, ${d.left}::date)`.execute(trx);
+      const balances = d.seesBalances ? (await sql<{ typeId: string; name: string; days: number }>`
+        select t.id as "typeId", t.name,
+               (coalesce((select sum(l.quantity) from absence.leave_ledger_entry l
+                          where l.employee_id = ${id} and l.leave_type_id = t.id
+                            and (l.leave_request_id is null or l.leave_request_id not in (select x.id from absence.departure_cancels(${id}, ${d.left}::date) x))), 0)
+                + coalesce((select c.days from absence.departure_correction(${id}, ${d.left}::date) c where c.leave_type_id = t.id), 0))::float8 as days
+        from absence.leave_type t where t.requires_balance and t.is_active order by t.sort_order, t.name`.execute(trx)).rows : null;
+      return { leftOn: leftOn ?? (d.started ? d.left : null), ...counts, balances };
+    });
+    if (!preview) throw apiError.employeeNotFound();
+    return preview;
+  }
+
   /**
    * Archive une fiche (aucune suppression) : l'accès est coupé, les sessions, rôles et invitations sont
-   * révoqués, et la place de la formule est libérée.
+   * révoqués, et la place de la formule est libérée. La base solde aussi ses congés (absence.settle_departure).
    */
   async archive(ctx: RequestContext, id: string, leftOn: string | undefined, meta: Meta): Promise<EmployeeDetail> {
     const detail = await this.db.withContext(ctx, async (trx) => {

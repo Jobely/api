@@ -98,17 +98,19 @@ que par `worktime.close_month` / `reopen_month`. Prendre `worktime.lock_hours` a
 Le rôle `team_leader` est posé et retiré par `src/employees/reporting-line.ts` uniquement, avec la ligne `org.reporting_line`. Pas encore de notification des heures renvoyées.
 
 **Module congés** (branche `feature/conges`, partie de `feature/pointage`), plan validé en 3 lots : 1. types, jours fériés, soldes, crédit mensuel
-(fait, relié) ; 2. demander (congés, permissions, maladie déclarée sans justificatif), valider, absences de l'équipe (fait, relié) ; 3. report, départs, récapitulatif du mois.
+(fait, relié) ; 2. demander (congés, permissions, maladie déclarée sans justificatif), valider, absences de l'équipe (fait, relié) ; 3. fin d'année, départs,
+récapitulatif du mois (fait, relié).
 Principe voulu par l'utilisateur : **Jobely conseille et avertit, l'entreprise décide**. Toute nouvelle règle de congés est un réglage, pas un blocage.
 Décisions : solde insuffisant = avertissement par défaut ; collègue déjà absent = signalé sans bloquer ; responsable direct, RH ou propriétaire valident en une étape ;
-le responsable ne voit pas un type confidentiel ; report sans perte automatique ; aucun envoi de justificatif ; 2,5 jours par mois au Togo, à confirmer, en base.
+le responsable ne voit pas un type confidentiel ; report sans perte automatique (maximum possible, décidé à la main) ; aucun envoi de justificatif ; 2,5 jours par mois au Togo, à confirmer, en base.
 Le solde ne change que par l'ajout d'une ligne `absence.leave_ledger_entry` ; les crédits ne s'écrivent que par `absence.credit_leave`,
-les demandes que par `absence.submit_leave` / `decide_leave` / `cancel_leave`. Codes SQL : JB05x. Pas encore de notification ni de permission en heures.
+les demandes que par `absence.submit_leave` / `decide_leave` / `cancel_leave`, les retraits de fin d'année que par `absence.limit_carry_over`,
+le solde d'un départ que par le déclencheur `absence.settle_departure` (à l'archivage). Verrouiller la fiche `hr.employee` avant une demande (sinon interblocage avec un départ). Codes SQL : JB05x. Pas encore de notification ni de permission en heures.
 
 ## À faire ensuite (ordre convenu)
 1. ~~Valider le déploiement Railway et relier `Jobely/api`~~ : fait.
 2. ~~Module **employés**~~ : fait, à fusionner avec les abonnements (sinon une entreprise bloquée ne peut pas s'abonner).
-3. **Abonnements/paiements** (4 lots faits ; prestataire définitif à choisir), puis heures (3 lots faits), puis congés (lots 1 et 2 faits), puis paie.
+3. **Abonnements/paiements** (4 lots faits ; prestataire définitif à choisir), puis heures (3 lots faits), puis congés (3 lots faits), puis paie.
 4. App Flutter (branche `feature/api` de `Jobely/mobile`) : inscription, connexion, abonnement, paiement, invitations, heures (déclaration, contrôle, clôture), responsables et congés reliés ;
    chaque nouveau module d'API est à y relier (codes d'erreur stables : `invalid_credentials`,
    `rate_limited`, `email_unavailable`, `session_revoked`, `validation_error`… à mapper sur `AppFailureType`).

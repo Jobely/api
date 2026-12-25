@@ -31,6 +31,24 @@ export class HolidayYearDto {
   @ApiProperty({ example: 2027 }) @Type(() => Number) @IsInt() @Min(2000) @Max(2099) year: number;
 }
 
+export class YearParam {
+  @ApiProperty({ example: 2026 }) @Type(() => Number) @IsInt() @Min(2000) @Max(2099) year: number;
+}
+
+export class YearEndQueryDto {
+  @ApiPropertyOptional({ example: 30, description: 'Maximum à garder : calcule les jours au-delà, sans rien écrire.' })
+  @IsOptional() @Type(() => Number) @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(999) keepDays?: number;
+}
+
+export class LimitCarryOverDto {
+  @ApiProperty() @IsUUID() typeId: string;
+  @ApiProperty({ example: 30, description: 'Jours gardés au plus ; le reste est retiré du solde.' })
+  @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(999) keepDays: number;
+  @ApiProperty({ description: 'Collaborateurs concernés, choisis un à un.' })
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(1000) @ArrayUnique() @IsUUID(undefined, { each: true }) employeeIds: string[];
+  @ApiProperty({ example: 'Report limité à 30 jours' }) @Transform(trim) @IsString() @MinLength(1) @MaxLength(500) reason: string;
+}
+
 export class HolidayDto {
   @ApiProperty({ example: '2027-04-27' }) @Matches(DAY) @IsISO8601({ strict: true }) date: string;
   @ApiProperty() @Transform(trim) @IsString() @MinLength(1) @MaxLength(80) name: string;

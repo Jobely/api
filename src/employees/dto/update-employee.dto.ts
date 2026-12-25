@@ -17,6 +17,7 @@ export class SetManagerDto {
   @ValidateIf((o: SetManagerDto) => o.managerId !== null) @IsUUID() managerId: string | null;
 }
 
+/** Aussi pour l'aperçu d'un départ. */
 export class ArchiveEmployeeDto {
   @ApiPropertyOptional({ example: '2026-12-31', description: 'Date de départ, au plus tard aujourd\'hui (valeur par défaut).' })
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsISO8601({ strict: true }) leftOn?: string;

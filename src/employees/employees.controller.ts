@@ -46,6 +46,13 @@ export class EmployeesController {
     return this.employees.setManager(ctx, id, dto.managerId, { ip, userAgent });
   }
 
+  @Get(':id/departure')
+  @RequirePermission('employees.archive')
+  departure(@Auth() ctx: RequestContext, @Param('id', UuidPipe) id: string, @Query() dto: ArchiveEmployeeDto,
+    @Ip() ip: string, @Headers('user-agent') userAgent?: string) {
+    return this.employees.departure(ctx, id, dto.leftOn, { ip, userAgent });
+  }
+
   @Post(':id/archive')
   @HttpCode(200)
   @RequirePermission('employees.archive')

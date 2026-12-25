@@ -53,7 +53,7 @@ describe('Clôture mensuelle des heures', () => {
     expect(r.body).toMatchObject({ month, status: 'open', ended: true, canClose: false, canReopen: false, totalMinutes: 240, pendingCount: 1, history: [] });
     expect(r.body.pending).toEqual([{ id: waiting, date: lastDay, status: 'submitted', employee: { id: kossi.employeeId, firstName: 'Kossi', lastName: 'Mensah' } }]);
     expect(r.body.employees).toHaveLength(3); // Paul, RH, Kossi ; Amina est arrivée ce mois-ci
-    expect(r.body.employees[0]).toEqual({ id: idle, firstName: 'Paul', lastName: 'Adjei', minutes: 0, pending: 0 });
+    expect(r.body.employees[0]).toEqual({ id: idle, firstName: 'Paul', lastName: 'Adjei', minutes: 0, pending: 0, absences: [] });
     expect(r.body.employees.find((e: { id: string }) => e.id === kossi.employeeId)).toMatchObject({ minutes: 240, pending: 1 });
   });
 

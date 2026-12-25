@@ -40,11 +40,11 @@ export class LeaveBalancesService {
     return result;
   }
 
+  /** Aussi après un départ : le solde final se corrige, par exemple une fois les jours payés. */
   async adjust(ctx: RequestContext, dto: AdjustBalanceDto, meta: Meta): Promise<LeaveBalances> {
     const result = await this.db.withContext(ctx, async (trx) => {
       const employee = await lockEmployeeInScope(trx, ctx, dto.employeeId, 'leave.adjust_balance', meta);
       if (!employee) return null;
-      if (employee.status === 'archived') throw apiError.employeeArchived();
       const type = await sql`select 1 from absence.leave_type where id = ${dto.typeId} and requires_balance and is_active`.execute(trx);
       if (type.rows.length === 0) throw apiError.invalidField('typeId', 'exists');
       const { rows } = await sql<{ id: string }>`
@@ -64,7 +64,7 @@ export class LeaveBalancesService {
 
   private async load(trx: Trx, ctx: RequestContext, employeeId: string): Promise<LeaveBalances> {
     const { rows: [access] } = await sql<{ can: boolean }>`
-      select e.status <> 'archived' and iam.can(${ctx.membershipId}, 'leave.adjust_balance', e.id)
+      select iam.can(${ctx.membershipId}, 'leave.adjust_balance', e.id)
              and (e.membership_id is distinct from ${ctx.membershipId}::uuid or iam.is_owner(${ctx.membershipId})) as can
       from hr.employee e where e.id = ${employeeId}`.execute(trx);
     const balances = await sql<LeaveBalances['balances'][number]>`
@@ -73,7 +73,8 @@ export class LeaveBalancesService {
       from absence.leave_type lt left join absence.leave_balance b on b.leave_type_id = lt.id and b.employee_id = ${employeeId}
       where lt.requires_balance and lt.is_active order by lt.sort_order, lt.name`.execute(trx);
     const movements = await sql<LeaveBalances['movements'][number]>`
-      select l.id, l.entry_type as type, lt.name as "typeName", l.quantity::float8 as days, l.effective_on::text as date, l.reason,
+      select l.id, case when l.is_departure then 'departure' else l.entry_type end as type, lt.name as "typeName", l.quantity::float8 as days,
+             l.effective_on::text as date, case when not l.is_departure then l.reason end as reason,
              (select p.first_name || ' ' || p.last_name from hr.employee p where p.membership_id = l.created_by_membership_id) as by
       from absence.leave_ledger_entry l join absence.leave_type lt on lt.id = l.leave_type_id
       where l.employee_id = ${employeeId} order by l.effective_on desc, l.created_at desc limit ${MAX_MOVEMENTS}`.execute(trx);
