@@ -27,6 +27,7 @@ export type PermissionCode =
   | 'leave.manage_types'
   | 'leave.adjust_balance'
   | 'organization.manage'
+  | 'company.settings.manage'
   | 'roles.assign'
   | 'compensation.configure'
   | 'payroll.estimate.view'

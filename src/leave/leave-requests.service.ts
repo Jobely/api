@@ -7,7 +7,7 @@ import { mapPgError } from '../common/pg-error';
 import { DbService, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
 import { lockEmployeeInScope } from '../employees/employee-scope';
-import { NotificationKind, notify, settleForAll } from '../notifications/notify';
+import { NotificationKind, notify, readOwn, settleForAll } from '../notifications/notify';
 import type { AbsencesDto, PreviewLeaveDto, SubmitLeaveDto } from './dto/leave-request.dto';
 
 const MAX_REQUEST_DAYS = 731;
@@ -181,6 +181,7 @@ export class LeaveRequestsService {
     return this.onRequest(ctx, id, meta, async (trx, own) => {
       await sql`select absence.decide_leave(${id}, ${approve}, ${comment ?? null})`.execute(trx);
       await settleForAll(trx, 'leave.requested', id);
+      await readOwn(trx, ['reminder.leave_to_review'], { group: 'leave' });
       await this.notifyLeave(trx, await this.detail(trx, ctx, id), approve ? 'leave.approved' : 'leave.rejected');
       return own ? 'leave.self_decide' : undefined;
     }, 'leave.review');

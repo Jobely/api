@@ -6,7 +6,13 @@ export type NotificationKind =
   | 'hours.to_review' | 'hours.disputed' | 'hours.correction_requested' | 'hours.entered_for_you' | 'hours.changed_for_you'
   | 'leave.requested' | 'leave.declared' | 'leave.withdrawn' | 'leave.approved' | 'leave.rejected' | 'leave.cancelled' | 'leave.entered_for_you'
   | 'pay.prepared' | 'pay.validated' | 'pay.payout'
-  | 'team.manager_changed' | 'team.member_assigned' | 'team.role_granted' | 'team.invitation_accepted'; // la dernière : déclencheur SQL
+  | 'team.manager_changed' | 'team.member_assigned' | 'team.role_granted'
+  | 'team.invitation_accepted' // déclencheur SQL
+  | 'reminder.hours_missing' | 'reminder.hours_to_review' | 'reminder.leave_to_review' | 'reminder.month_to_close'; // platform.send_reminders
+
+/** Début du code d'un événement : ce que chacun peut couper sur son téléphone. */
+export const NOTIFICATION_CATEGORIES = ['hours', 'leave', 'pay', 'team', 'reminder'] as const;
+export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 
 /** Rien d'autre n'est accepté par la base : ni montant, ni motif, ni type d'absence. */
 export interface NotificationData { date?: string; month?: string; start?: string; end?: string; roles?: string[] }

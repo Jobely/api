@@ -191,7 +191,7 @@ export class TimeEntriesService {
       if (entry.version !== dto.version) throw apiError.timeEntryChanged();
       if (entry.status === status) throw apiError.timeEntryNotEditable();
       await this.setStatus(trx, ctx, entry, status, status, dto.reason ?? null);
-      await readOwn(trx, ['hours.to_review'], { group: HOURS_GROUP });
+      await readOwn(trx, ['hours.to_review', 'reminder.hours_to_review'], { group: HOURS_GROUP });
       if (status !== 'confirmed') {
         await notify(trx, { to: { employee: entry.employee_id }, kind: `hours.${status}`, subjectId: id, data: { date: entry.work_date } });
       }

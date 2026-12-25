@@ -30,6 +30,10 @@ const TEXTS: Record<NotificationKind, Record<PushLocale, string>> = {
   'team.manager_changed': { fr: 'Votre responsable a changé.', en: 'Your manager has changed.' },
   'team.member_assigned': { fr: 'Une personne a rejoint votre équipe.', en: 'Someone joined your team.' },
   'team.role_granted': { fr: 'Vous avez une nouvelle responsabilité.', en: 'You have a new responsibility.' },
+  'reminder.hours_missing': { fr: 'Pensez à déclarer vos heures.', en: 'Remember to log your hours.' },
+  'reminder.hours_to_review': VALIDATE_HOURS,
+  'reminder.leave_to_review': { fr: 'Des demandes d\'absence attendent votre réponse.', en: 'Absence requests are waiting for your answer.' },
+  'reminder.month_to_close': { fr: 'Un mois est à clôturer.', en: 'A month is ready to be closed.' },
   'team.invitation_accepted': { fr: 'Une invitation a été acceptée.', en: 'An invitation was accepted.' },
 };
 

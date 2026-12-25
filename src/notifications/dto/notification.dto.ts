@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsUUID, Matches, Max, Min } from 'class-validator';
+import type { NotificationCategory } from '../notify';
 
 export class ListNotificationsDto {
   @ApiPropertyOptional({ description: '`true` : seulement les non lues.' })
@@ -21,4 +22,13 @@ export class RegisterDeviceDto {
   @ApiProperty({ description: 'Identifiant d\'installation Firebase (FID) de ce téléphone.' }) @Matches(/^[A-Za-z0-9_-]{10,200}$/) installationId: string;
   @ApiProperty({ enum: ['android', 'ios'] }) @IsIn(['android', 'ios']) platform: 'android' | 'ios';
   @ApiProperty({ enum: ['fr', 'en'], description: 'Langue de l\'application.' }) @IsIn(['fr', 'en']) locale: 'fr' | 'en';
+}
+
+/** `false` : ne fait plus sonner ses téléphones ; la notification reste dans l'application. */
+export class PreferencesDto implements Record<NotificationCategory, boolean> {
+  @ApiProperty() @IsBoolean() hours: boolean;
+  @ApiProperty() @IsBoolean() leave: boolean;
+  @ApiProperty() @IsBoolean() pay: boolean;
+  @ApiProperty() @IsBoolean() team: boolean;
+  @ApiProperty({ description: 'Rappels choisis par l\'entreprise.' }) @IsBoolean() reminder: boolean;
 }

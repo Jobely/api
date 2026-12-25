@@ -278,6 +278,27 @@ docker compose --profile app up -d
 ```
 En production : même valeur dans une variable Railway. L'API refuse de démarrer si la clé est illisible.
 
+### Choix de chacun
+- Cinq catégories, toutes actives au départ : heures, congés, paie, équipe, rappels. Une catégorie coupée ne fait plus sonner **aucun de ses téléphones**, mais la notification **reste dans l'application** : une demande à traiter n'est jamais perdue.
+- Couper une catégorie annule aussi ce qui attendait 7 h pour sonner.
+- **Routes** (connexion seule) : `GET` et `PUT /notifications/preferences` (`hours`, `leave`, `pay`, `team`, `reminder`, tous obligatoires).
+
+### Rappels de l'entreprise
+Désactivés au départ, réglés par le propriétaire ou les RH. Un rappel ne bloque et ne modifie rien.
+
+| Réglage | Qui est prévenu | Quand |
+|---|---|---|
+| `hours` : `off`, `daily`, `weekly` | ceux qui peuvent déclarer des heures et n'ont ni heures ni absence (accordée ou demandée) | chaque jour ouvré pour le jour ouvré précédent, ou en début de semaine pour toute la semaine passée |
+| `reviewAfterDays` : 1 à 30, ou `null` | le responsable direct, sinon ceux qui ont le droit de valider, sauf l'auteur de la saisie ; à défaut, le propriétaire | après ce délai, puis au plus une fois par délai tant que rien n'est fait |
+| `closeDay` : 1 à 28, ou `null` | le propriétaire et les RH | une fois par mois à partir de ce jour, si le mois précédent a des heures et n'est pas clôturé |
+| `sendHour` : 7 à 19 | | heure de l'entreprise, **jours ouvrés seulement** (jours et fériés de l'organisation des congés) |
+
+- `excluded` : personnes sans rappel d'heures (bénévoles, forfait, temps partiel). Pas de rappel pour les jours d'avant l'arrivée ou l'ouverture du compte, ni pour un mois clôturé. Une déclaration annulée (0 h) est une réponse.
+- Un réglage enregistré après l'heure d'envoi compte dès le lendemain : rien ne part au moment où l'on enregistre.
+- Déclarer ses heures, valider ou clôturer solde le rappel correspondant.
+- Tout est décidé par `platform.send_reminders` (une entreprise par transaction, une fois par jour, sans doublon entre instances), appelée toutes les 5 minutes par `src/notifications/team-reminders.service.ts`. Entreprise sans abonnement actif : aucun rappel.
+- **Routes** (`company.settings.manage` ou `attendance.close_period`, pour toute l'entreprise) : `GET` et `PUT /notifications/reminders`. Changement tracé dans l'audit (`reminders.update`).
+
 ## Paiement
 - **Page hébergée par le prestataire** : ni l'application ni l'API ne voient un numéro de carte. `POST /subscription/invoices/:id/pay` renvoie l'adresse à ouvrir dans le navigateur ; un double clic ou une reprise rendent la même page.
 - **Activation** : un webhook signé, ou `POST …/refresh` au retour dans l'application, déclenche une **relecture du paiement chez le prestataire**. Seul cet état relu, au montant et dans la devise exacts, règle la facture. Rejeux et appels simultanés sont sans effet.

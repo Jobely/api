@@ -82,7 +82,7 @@ Offres (24/12/2026), identiques pour tous les pays : Basique 15 €/10, Startup 
 pour le moment. Mentions de facture : à confirmer.
 `billing.paid_period` est la seule source de vérité du payé ; seule `billing.settle_invoice` y écrit, uniquement via
 `billing.record_payment` (rôle `jobly_billing`), après relecture du paiement chez le prestataire. `DbService.withAdmin` est réservé à
-`src/admin`, `DbService.withBilling` à `src/payments`, `DbService.withScheduler` à `src/reminders`, au crédit des congés et à l'effacement des notifications. `PAYMENT_PROVIDER=test` est refusé en production.
+`src/admin`, `DbService.withBilling` à `src/payments`, `DbService.withScheduler` à `src/reminders`, au crédit des congés, aux rappels, à l'envoi et à l'effacement des notifications. `PAYMENT_PROVIDER=test` est refusé en production.
 FedaPay : XOF et mobile money uniquement (clients en euros non encaissables pour l'instant), frais à la charge de Jobely, pas de prélèvement automatique, clé `sk_live` exigée en
 production et `sk_sandbox` ailleurs.
 Politique de confidentialité servie et versionnée par l'API (brouillon à valider par un juriste) : l'invité doit cocher « J'ai lu ». L'écran web de l'espace admin viendra dans un projet séparé.
@@ -123,19 +123,21 @@ Versements : l'entreprise note ce qu'elle a déjà payé (`payroll.payout`, ajou
 PDF et CSV produits à la demande, jamais conservés, sans montant dans l'audit ; accès communs dans `src/payroll/payroll-scope.ts`. `pdfkit` reste en 0.20 (la 0.21 est ESM et casse Jest).
 
 **Module notifications** (branche `feature/notifications`, partie de `feature/paie`), plan validé en 3 lots : 1. dans l'application (fait, relié) ; 2. sur le téléphone
-(fait, relié : Firebase, FCM HTTP v1 par `fid` ; envoi réel vérifié sur Android ; iPhone à compléter quand le compte Apple Developer existera) ; 3. choix de chacun par catégorie et rappels réglés par l'entreprise.
+(fait, relié : Firebase, FCM HTTP v1 par `fid` ; envoi réel vérifié sur Android ; iPhone à compléter quand le compte Apple Developer existera) ; 3. choix de chacun par catégorie et rappels réglés par l'entreprise (fait, relié).
 Décisions : prévenir pour agir ou pour une décision, jamais pour ses propres actions ; jamais de montant, motif, type ni raison d'absence ; texte général sur l'écran verrouillé ;
 rien sur le téléphone entre 20 h et 7 h (heure de l'entreprise) ; rappels désactivés au départ ; pas d'e-mail en double ; lues effacées après 90 jours, toutes après un an.
 Toute écriture passe par `src/notifications/notify.ts`, dans la transaction de l'opération ; un nouvel événement s'ajoute au type `NotificationKind`, à la contrainte `notification_known_kind` et à l'application.
 Téléphone : file `platform.push_delivery` remplie par déclencheur, envoyée par `src/notifications/push.service.ts` ; un téléphone suit la famille de sessions (`token_family`), pas la session, qui change
 à chaque renouvellement. Texte dans `src/notifications/push-text.ts`, toujours général. `FIREBASE_SERVICE_ACCOUNT` (base64) : secret ; `google-services.json` reste hors du dépôt mobile, qui est public.
+Choix de chacun : une catégorie coupée ne sonne plus mais reste dans l'application (`platform.membership.muted_notifications`). Rappels (`platform.reminder_setting`, propriétaire et RH) : tout est décidé par
+`platform.send_reminders`, jours ouvrés seulement, une fois par jour ; un rappel ne bloque rien ; un réglage ne s'écrit que par `platform.set_reminders`.
 Identifiant de l'application mobile : `com.jobely.app` (Android et iOS), définitif dès la première publication.
 
 ## À faire ensuite (ordre convenu)
 1. ~~Valider le déploiement Railway et relier `Jobely/api`~~ : fait.
 2. ~~Module **employés**~~ : fait, à fusionner avec les abonnements (sinon une entreprise bloquée ne peut pas s'abonner).
-3. **Abonnements/paiements** (4 lots faits ; prestataire définitif à choisir), puis heures (3 lots faits), puis congés (3 lots faits), puis paie (4 lots faits), puis notifications (lots 1 et 2 faits).
-4. App Flutter (branche `feature/api` de `Jobely/mobile`) : inscription, connexion, abonnement, paiement, invitations, heures (déclaration, contrôle, clôture), responsables, congés, responsabilités, rémunérations, paie du mois, cotisations, versements et documents, notifications reliés ;
+3. **Abonnements/paiements** (4 lots faits ; prestataire définitif à choisir), puis heures (3 lots faits), puis congés (3 lots faits), puis paie (4 lots faits), puis notifications (3 lots faits).
+4. App Flutter (branche `feature/api` de `Jobely/mobile`) : inscription, connexion, abonnement, paiement, invitations, heures (déclaration, contrôle, clôture), responsables, congés, responsabilités, rémunérations, paie du mois, cotisations, versements et documents, notifications, préférences et rappels reliés ;
    chaque nouveau module d'API est à y relier (codes d'erreur stables : `invalid_credentials`,
    `rate_limited`, `email_unavailable`, `session_revoked`, `validation_error`… à mapper sur `AppFailureType`).
 

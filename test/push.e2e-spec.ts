@@ -91,8 +91,8 @@ describe('Notifications, lot 2 : sur le téléphone (e2e)', () => {
   const to = (id: string) => google.sent.filter((m) => m.fid === id);
   /** Une réservation d'une minute sépare deux essais : on avance l'horloge. */
   const later = () => asOwner("update platform.push_delivery set next_at = now() - interval '1 second'");
-  const disputed = async () => { // Kossi déclare, le propriétaire conteste
-    const e = (await t.post('/time-entries', kossi, { date: yesterday, start: '08:00', end: '12:00', breakMinutes: 0 })).body;
+  const disputed = async (start = '08:00', end = '12:00') => { // Kossi déclare, le propriétaire conteste
+    const e = (await t.post('/time-entries', kossi, { date: yesterday, start, end, breakMinutes: 0 })).body;
     expect((await t.post(`/time-entries/${e.id}/contest`, owner, { version: e.version, reason: 'MOTIF-SECRET' })).status).toBe(200);
     return e as { id: string };
   };
@@ -254,5 +254,47 @@ describe('Notifications, lot 2 : sur le téléphone (e2e)', () => {
     expect(() => env(encoded({ ...account, private_key: 'SECRET' }))).toThrow(/^(?!.*SECRET).*illisible/);
     expect(() => env(encoded({ ...account, project_id: '../autre' }))).toThrow('n\'est pas une clé');
     expect(env(encoded(account))).toMatchObject({ projectId: 'jobely-test' });
+  });
+
+  describe('choix de chacun', () => {
+    const ALL = { hours: true, leave: true, pay: true, team: true, reminder: true };
+    const prefer = (s: Session, body: object) => put('/notifications/preferences', s, body);
+
+    it('une catégorie coupée ne sonne plus, mais reste dans l\'application', async () => {
+      const id = await device(kossi);
+      expect((await t.get('/notifications/preferences', kossi)).body).toEqual(ALL);
+      const r = await prefer(kossi, { ...ALL, hours: false });
+      expect([r.status, r.body]).toEqual([200, { ...ALL, hours: false }]);
+      await disputed();
+      expect(await run()).toEqual({ sent: 0, failed: 0 });
+      expect((await t.get('/notifications', kossi)).body).toMatchObject({ unread: 1, items: [{ kind: 'hours.disputed' }] });
+      expect((await t.get('/notifications/preferences', owner)).body).toEqual(ALL); // celles des autres ne changent pas
+
+      expect((await put(`/roles/employees/${kossi.employeeId}`, owner, { roles: ['hr_manager'] })).status).toBe(200);
+      expect(await run()).toEqual({ sent: 1, failed: 0 }); // les autres catégories sonnent
+      expect(to(id)).toHaveLength(1);
+      await prefer(kossi, ALL);
+      await disputed('13:00', '17:00');
+      expect(await run()).toEqual({ sent: 1, failed: 0 });
+    });
+
+    it('couper annule aussi ce qui attendait', async () => {
+      const id = await device(kossi);
+      await disputed();
+      expect(await pending(id)).toBe(1);
+      await prefer(kossi, { ...ALL, hours: false });
+      expect(await pending(id)).toBe(0);
+    });
+
+    it.each([{}, { ...ALL, hours: null }, { ...ALL, hours: 'false' }, { ...ALL, autre: true }])('choix refusé : %j', async (bad) => {
+      expect((await prefer(kossi, bad)).status).toBe(400);
+    });
+
+    it('un rappel sonne avec un texte général', async () => {
+      const id = await device(kossi, fid(), 'en');
+      await asOwner("insert into platform.notification (company_id, membership_id, kind) values ($1, $2, 'reminder.hours_missing')", [kossi.ctx.companyId, kossi.ctx.membershipId]);
+      await run();
+      expect(to(id)).toMatchObject([{ notification: { title: 'Jobely', body: 'Remember to log your hours.' } }]);
+    });
   });
 });
