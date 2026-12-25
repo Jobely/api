@@ -30,6 +30,8 @@ export type PermissionCode =
   | 'roles.assign'
   | 'compensation.configure'
   | 'payroll.estimate.view'
+  | 'payroll.validate'
+  | 'payroll.own.view'
   | 'subscriptions.view'
   | 'subscriptions.manage';
 

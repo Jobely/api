@@ -10,6 +10,7 @@ import { DbService, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
 import { lockEmployeeInScope } from '../employees/employee-scope';
 import type { ChangeCompensationDto, CompensationType, CreateCompensationDto } from './dto/compensation.dto';
+import { compensationContext } from './pay-sources';
 import { PayrollCrypto } from './payroll-crypto';
 
 /** Contenu chiffré d'une version. */
@@ -155,7 +156,7 @@ export class CompensationService {
   }
 
   private async addVersion(trx: Trx, ctx: RequestContext, id: string, no: number, from: string, parameters: Parameters | null): Promise<void> {
-    const box = parameters && this.crypto.encrypt(parameters, versionContext(ctx, id, no, from));
+    const box = parameters && this.crypto.encrypt(parameters, compensationContext(ctx, id, no, from));
     await sql`insert into payroll.compensation_arrangement_version
         (company_id, arrangement_id, version_no, effective_from, parameters_enc, key_id, created_by_membership_id)
       values (${ctx.companyId}, ${id}, ${no}, ${from}::date, ${box?.data ?? null}, ${box?.keyId ?? null}, ${ctx.membershipId})`.execute(trx);
@@ -193,7 +194,7 @@ export class CompensationService {
 
     const items: Compensation[] = [];
     for (const r of rows) {
-      const p = r.data && this.crypto.decrypt<Parameters>(r.data, r.keyId!, versionContext(ctx, r.id, r.no, r.effectiveFrom));
+      const p = r.data && this.crypto.decrypt<Parameters>(r.data, r.keyId!, compensationContext(ctx, r.id, r.no, r.effectiveFrom));
       const version: CompensationVersion = {
         amount: p ? fromMinor(p.amountMinor, digits) : null, effectiveFrom: r.effectiveFrom, reason: p?.reason ?? null, recordedAt: r.recordedAt, by: r.by,
       };
@@ -221,5 +222,3 @@ interface Row {
   id: string; type: CompensationType; label: string | null; currency: string | null; hoursBased: boolean; endedOn: string | null;
   no: number; effectiveFrom: string; data: Buffer | null; keyId: string | null; recordedAt: Date; by: string | null;
 }
-
-const versionContext = (ctx: RequestContext, id: string, no: number, from: string) => `compensation:${ctx.companyId}:${id}:${no}:${from}`;

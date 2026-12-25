@@ -108,21 +108,22 @@ les demandes que par `absence.submit_leave` / `decide_leave` / `cancel_leave`, l
 le solde d'un départ que par le déclencheur `absence.settle_departure` (à l'archivage). Verrouiller la fiche `hr.employee` avant une demande (sinon interblocage avec un départ). Codes SQL : JB05x. Pas encore de notification ni de permission en heures.
 
 **Module paie** (branche `feature/paie`, partie de `feature/conges`), plan validé en 4 lots : 1. responsabilités et rémunérations (fait, relié) ; 2. préparer et
-valider le mois ; 3. cotisations ; 4. versement, récapitulatif PDF, export comptable.
+valider le mois (fait, relié) ; 3. cotisations ; 4. versement, récapitulatif PDF, export comptable.
 Décisions : inclus dans toutes les formules ; tout est facultatif (entreprises sans salarié, personnes payées sans compter les heures, bénévoles) ; salaires visibles du propriétaire et des
 responsables paie et finance, pas des RH ; nul ne fixe sa propre rémunération sauf le propriétaire ; mot de passe redemandé (10 min) avant de modifier un salaire ou de valider un mois ;
 double validation possible, désactivée au départ ; un mois validé ne change plus, l'écart se règle le mois suivant ; le collaborateur voit sa paie une fois validée ;
 document nommé « récapitulatif de paie » tant qu'un comptable n'a pas validé le modèle. **Cotisations : Jobely ne fournit aucun taux ni impôt** ; l'entreprise crée les siennes
 (nom, nombre libre, pourcentage OU valeur fixe), avec un contrôle strict de chaque saisie.
 Montants chiffrés par l'API (`src/payroll/payroll-crypto.ts`, `PAYROLL_ENCRYPTION_KEY`, à conserver hors de Railway) ; écriture et lecture par `DbService.asPayroll` (rôle `jobly_payroll`, à l'intérieur
-de `withContext`, droits vérifiés avant) ; un changement ajoute une version, jamais d'écrasement. Rôles RH, paie et finance donnés par `src/roles` uniquement. Codes SQL : JB06x
-(`payroll.guard_obligation` lève encore JB040-JB043, pris par les heures : à renuméroter au lot 2).
+de `withContext`, droits vérifiés avant) ; un changement ajoute une version, jamais d'écrasement. Rôles RH, paie et finance donnés par `src/roles` uniquement. Codes SQL : JB06x.
+Mois : calcul pur dans `src/payroll/pay-engine.ts` ; recalculé en direct tant qu'il n'est pas validé (seules les saisies `payroll.pay_input` sont gardées), puis figé et chiffré avec son calendrier et ses réglages ;
+jamais de réouverture, l'écart est proposé sur un mois suivant (`adjust-AAAA-MM`). Prendre `payroll.lock_payroll` avant d'écrire. Le responsable paie prépare, la finance ou le propriétaire valide.
 
 ## À faire ensuite (ordre convenu)
 1. ~~Valider le déploiement Railway et relier `Jobely/api`~~ : fait.
 2. ~~Module **employés**~~ : fait, à fusionner avec les abonnements (sinon une entreprise bloquée ne peut pas s'abonner).
-3. **Abonnements/paiements** (4 lots faits ; prestataire définitif à choisir), puis heures (3 lots faits), puis congés (3 lots faits), puis paie (lot 1 fait).
-4. App Flutter (branche `feature/api` de `Jobely/mobile`) : inscription, connexion, abonnement, paiement, invitations, heures (déclaration, contrôle, clôture), responsables, congés, responsabilités et rémunérations reliés ;
+3. **Abonnements/paiements** (4 lots faits ; prestataire définitif à choisir), puis heures (3 lots faits), puis congés (3 lots faits), puis paie (lots 1 et 2 faits).
+4. App Flutter (branche `feature/api` de `Jobely/mobile`) : inscription, connexion, abonnement, paiement, invitations, heures (déclaration, contrôle, clôture), responsables, congés, responsabilités, rémunérations et paie du mois reliés ;
    chaque nouveau module d'API est à y relier (codes d'erreur stables : `invalid_credentials`,
    `rate_limited`, `email_unavailable`, `session_revoked`, `validation_error`… à mapper sur `AppFailureType`).
 

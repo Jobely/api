@@ -1,4 +1,3 @@
-import { ForbiddenException } from '@nestjs/common';
 import { DatabaseError } from 'pg';
 import { apiError } from './api-error';
 
@@ -39,7 +38,10 @@ export function mapPgError(e: unknown): unknown {
     case 'JB055': return apiError.invalidField('typeId', 'exists');
     case 'JB056': return apiError.conflict('own_leave_forbidden', 'Votre demande doit être traitée par quelqu\'un d\'autre.');
     case 'JB057': return apiError.conflict('year_not_ended', 'Cette année n\'est pas terminée.');
-    case 'JB060': return new ForbiddenException({ code: 'own_compensation_forbidden', message: 'Votre rémunération doit être fixée par quelqu\'un d\'autre.' });
+    case 'JB060': return apiError.ownPay();
+    case 'JB061': return apiError.secondPersonRequired();
+    case 'JB062': return apiError.payValidated();
+    case 'JB065': return apiError.permissionDenied();
     case 'JB051': return apiError.conflict('own_balance_forbidden', 'Votre solde doit être corrigé par quelqu\'un d\'autre.');
   }
   switch (e.constraint) {

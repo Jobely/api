@@ -111,7 +111,7 @@ describe('Employés : création et invitations', () => {
       expect(ok.body).toMatchObject({ status: 'authenticated', company: { id: owner.ctx.companyId } });
       const me = await t.get('/me', t.session(ok.body.accessToken));
       expect(me.body.employee.id).toBe(id);
-      expect(me.body.permissions).toEqual(['attendance.submit', 'attendance.view', 'employees.view', 'leave.request', 'leave.view', 'organization.view', 'schedules.view']);
+      expect(me.body.permissions).toEqual(['attendance.submit', 'attendance.view', 'employees.view', 'leave.request', 'leave.view', 'organization.view', 'payroll.own.view', 'schedules.view']);
       expect(await status(id)).toBe('active');
       expect(await verifiedAt(email)).toBeNull();
       expect((await t.http.post('/auth/login').send({ email, password: NEW_PASSWORD })).status).toBe(200);

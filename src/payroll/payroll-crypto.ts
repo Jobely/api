@@ -1,5 +1,5 @@
 import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
-import { createHash } from 'crypto';
+import { createHash, createHmac } from 'crypto';
 import { open, seal } from '../common/secret-box';
 import { APP_ENV } from '../config/config.module';
 import type { AppEnv } from '../config/env';
@@ -21,6 +21,11 @@ export class PayrollCrypto {
     const current = this.key();
     if (keyId !== current.keyId) throw new ServiceUnavailableException({ code: 'payroll_key_mismatch', message: 'Clé de paie différente de celle des données.' });
     return JSON.parse(open(current.key, data, context).toString()) as T;
+  }
+
+  /** Empreinte à clé d'un contenu : permet de comparer sans rien révéler. */
+  fingerprint(content: string): string {
+    return createHmac('sha256', this.key().key).update(`fingerprint:${content}`).digest('hex').slice(0, 32);
   }
 
   private key(): { key: Buffer; keyId: string } {

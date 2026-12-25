@@ -207,7 +207,20 @@ Principe : Jobely prépare et calcule, une personne autorisée valide, **l'entre
 - **Accès** : la liste ne donne que les types ; ouvrir une fiche (`payroll.estimate.view`) est journalisé, y compris la sienne. Écrire (`compensation.configure`) exige le mot de passe confirmé depuis moins de 10 minutes dans cette session (`POST /auth/confirm-password`, sinon 403 `password_confirmation_required`).
 - **Nul ne fixe sa propre rémunération**, sauf le propriétaire : contrôlé aussi en base (`payroll.guard_own_compensation`).
 - **Écriture** : uniquement par `DbService.asPayroll`, rôle `jobly_payroll`, après contrôle des droits. L'audit ne contient jamais de montant.
-- **Pas encore** : préparation du mois, cotisations, versements et documents. Jobely ne fournira aucun taux : l'entreprise créera ses cotisations (pourcentage ou valeur fixe).
+
+### Paie du mois
+Jobely propose, l'entreprise décide : toute ligne calculée peut être remplacée et garde la valeur proposée. Calcul dans `src/payroll/pay-engine.ts` (fonctions pures), sources dans `pay-sources.ts`.
+- **Avant validation**, la paie est recalculée à chaque lecture ; seules les saisies sont enregistrées (`payroll.pay_input`, versions, jamais d'écrasement). **À la validation**, lignes, total, calendrier et réglages sont figés et chiffrés (`payroll.payment_obligation`) : ils ne changent plus et la personne peut les lire. Pas de réouverture.
+- **Écart après validation** (heures, absence ou montant modifiés) : proposé sur un mois suivant comme « régularisation » (recherche sur 12 mois), à prendre tel quel ou à écarter ; il ne revient pas une fois traité.
+- **Calcul** : mois incomplet ou montant changé en cours de mois au prorata des jours travaillés (hors jours fériés) ; absence non payée = salaire mensuel ÷ jours travaillés du mois × jours d'absence ; à l'heure = heures validées ; jours et missions saisis chaque mois ; forfait versé quand l'entreprise le décide, dépassement signalé. Deux rémunérations à l'heure le même jour : heures à répartir à la main.
+- **Heures supplémentaires** : au-delà de 40 h par semaine (réglable), signalées ; calculées seulement pour l'horaire et si l'entreprise a saisi une majoration. Une semaine à cheval compte dans le mois où elle se termine.
+- **Lignes ajoutées** : prime, remboursement de frais, avance déjà versée, retenue. L'intitulé est visible par la personne, le motif d'une modification non.
+- **Validation** : refusée seulement s'il manque une quantité, si le total est négatif ou si la paie a changé depuis son affichage (`version`). Mois non terminé ou heures non clôturées : simple avertissement. Mot de passe confirmé depuis moins de 10 minutes. Le responsable paie prépare ; la finance et le propriétaire valident.
+- **Nul ne modifie ni ne valide sa propre paie**, sauf le propriétaire. **Double validation** (désactivée au départ, réglée par le propriétaire seul) : celui qui a préparé ne valide pas, contrôlé aussi en base.
+- **Collaborateur** (`payroll.own.view`) : ses paies validées ; une estimation du mois en cours seulement si l'entreprise l'active.
+- **Routes** : `GET/PATCH /payroll/settings`, `GET /payroll/mine[/:month]`, `GET /payroll/months/:month`, `GET …/employees/:id`, `PUT|DELETE …/lines/:key`, `POST|DELETE …/extras[/:id]`, `POST …/prepare`, `POST …/validate`.
+- Codes : `pay_validated`, `pay_changed`, `pay_incomplete`, `pay_not_prepared`, `second_person_required`, `too_many_lines` (409), `own_compensation_forbidden` (403).
+- **Pas encore** : cotisations, versements et documents. Jobely ne fournira aucun taux : l'entreprise créera ses cotisations (pourcentage ou valeur fixe).
 
 ## Paiement
 - **Page hébergée par le prestataire** : ni l'application ni l'API ne voient un numéro de carte. `POST /subscription/invoices/:id/pay` renvoie l'adresse à ouvrir dans le navigateur ; un double clic ou une reprise rendent la même page.
