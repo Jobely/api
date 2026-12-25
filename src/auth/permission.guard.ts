@@ -22,6 +22,8 @@ export type PermissionCode =
   | 'attendance.close_period'
   | 'attendance.reopen_period'
   | 'leave.view'
+  | 'leave.request'
+  | 'leave.review'
   | 'leave.manage_types'
   | 'leave.adjust_balance'
   | 'organization.manage'

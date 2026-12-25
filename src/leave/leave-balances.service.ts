@@ -14,7 +14,8 @@ export interface LeaveBalances {
   employeeId: string;
   /** L'utilisateur connecté peut corriger ces soldes. */
   canAdjust: boolean;
-  balances: { typeId: string; name: string; days: number; daysPerMonth: number | null }[];
+  /** `pendingDays` : jours réservés par les demandes en attente, pas encore retirés de `days`. */
+  balances: { typeId: string; name: string; days: number; pendingDays: number; daysPerMonth: number | null }[];
   /** Du plus récent au plus ancien. */
   movements: { id: string; type: string; typeName: string; days: number; date: string; reason: string | null; by: string | null }[];
 }
@@ -67,7 +68,8 @@ export class LeaveBalancesService {
              and (e.membership_id is distinct from ${ctx.membershipId}::uuid or iam.is_owner(${ctx.membershipId})) as can
       from hr.employee e where e.id = ${employeeId}`.execute(trx);
     const balances = await sql<LeaveBalances['balances'][number]>`
-      select lt.id as "typeId", lt.name, coalesce(b.balance, 0)::float8 as days, lt.days_per_month::float8 as "daysPerMonth"
+      select lt.id as "typeId", lt.name, coalesce(b.balance, 0)::float8 as days,
+             (coalesce(b.balance, 0) - absence.available_days(${employeeId}, lt.id))::float8 as "pendingDays", lt.days_per_month::float8 as "daysPerMonth"
       from absence.leave_type lt left join absence.leave_balance b on b.leave_type_id = lt.id and b.employee_id = ${employeeId}
       where lt.requires_balance and lt.is_active order by lt.sort_order, lt.name`.execute(trx);
     const movements = await sql<LeaveBalances['movements'][number]>`

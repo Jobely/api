@@ -137,7 +137,7 @@ describe('Congés : organisation et soldes', () => {
       expect((await adjust(owner, kossi.employeeId, -14, { reason: 'Congés pris en 2026' })).status).toBe(200); // négatif permis
       const own = (await balances(kossi)).body;
       expect(own.canAdjust).toBe(false);
-      expect(own.balances).toEqual([{ typeId: expect.any(String), name: 'Congé payé', days: -1.5, daysPerMonth: 2.5 }]);
+      expect(own.balances).toEqual([{ typeId: expect.any(String), name: 'Congé payé', days: -1.5, pendingDays: 0, daysPerMonth: 2.5 }]);
       expect(own.movements).toEqual([
         { id: expect.any(String), type: 'adjustment', typeName: 'Congé payé', days: -14, date: today, reason: 'Congés pris en 2026', by: 'Amina Koffi' },
         { id: expect.any(String), type: 'adjustment', typeName: 'Congé payé', days: 12.5, date: today, reason: 'Solde de départ', by: 'Kossi Mensah' },
@@ -266,6 +266,7 @@ describe('Congés : organisation et soldes', () => {
     it('un crédit posé à la main, un mouvement sans auteur, une réécriture', async () => {
       const { id } = await typeOf('Congé payé');
       await expect(move(owner, id, 'accrual', 10)).rejects.toMatchObject({ code: '42501' });
+      await expect(move(owner, id, 'taken', -1)).rejects.toMatchObject({ code: '42501' });
       await expect(move(owner, id, 'adjustment', 10, null)).rejects.toMatchObject({ code: '42501' });
       await expect(move(kossi, id, 'adjustment', 10)).rejects.toMatchObject({ code: 'JB051' });
       await adjust(hr, kossi.employeeId, 2);
@@ -275,14 +276,6 @@ describe('Congés : organisation et soldes', () => {
       await expect(raw(owner, sql`update absence.leave_type set credited_until = '2020-01-31'`)).rejects.toMatchObject({ code: '42501' });
       await expect(raw(owner, sql`select absence.credit_leave()`)).rejects.toMatchObject({ code: '42501' });
       await expect(raw(owner, sql`select absence.seed_company(${owner.ctx.companyId})`)).rejects.toMatchObject({ code: '42501' });
-    });
-
-    it('dépasser le solde : permis par défaut, refusé si l\'entreprise l\'a choisi', async () => {
-      const { id } = await typeOf('Congé payé');
-      await move(owner, id, 'taken', -3);
-      await t.patch(`/leave/types/${id}`, owner, { overdraw: 'block' });
-      await expect(move(owner, id, 'taken', -1)).rejects.toMatchObject({ code: 'JB050' });
-      expect((await balances(kossi)).body.balances[0].days).toBe(-3);
     });
   });
 });
