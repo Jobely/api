@@ -14,7 +14,7 @@ export class ListTimeEntriesDto {
 
 /** Heures locales : le serveur calcule la durée. Une fin avant le début est celle du lendemain. */
 class HoursDto {
-  @ApiProperty({ example: '2026-12-24', description: 'Jour de début ; 31 jours en arrière au plus.' })
+  @ApiProperty({ example: '2026-12-24', description: 'Jour de début ; 31 jours en arrière au plus, sauf RH et propriétaire saisissant pour un autre.' })
   @Matches(DAY) @IsISO8601({ strict: true }) date: string;
   @ApiProperty({ example: '08:30' }) @Matches(TIME) start: string;
   @ApiProperty({ example: '17:00' }) @Matches(TIME) end: string;

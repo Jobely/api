@@ -15,6 +15,7 @@ import { ReferenceController } from './reference/reference.controller';
 import { RemindersModule } from './reminders/reminders.module';
 import { SubscriptionModule } from './subscription/subscription.module';
 import { TimeEntriesModule } from './time-entries/time-entries.module';
+import { TimePeriodsModule } from './time-periods/time-periods.module';
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { TimeEntriesModule } from './time-entries/time-entries.module';
     AdminModule,
     SubscriptionModule,
     TimeEntriesModule,
+    TimePeriodsModule,
     RemindersModule,
   ],
   controllers: [HealthController, LegalController, ReferenceController],

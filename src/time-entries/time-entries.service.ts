@@ -10,7 +10,7 @@ import type { RequestContext } from '../database/request-context';
 import { lockEmployeeInScope } from '../employees/employee-scope';
 import type { CancelTimeEntryDto, CorrectTimeEntryDto, DeclareTimeEntryDto, ListTimeEntriesDto, ReviewListDto } from './dto/time-entry.dto';
 
-/** Règles validées avec l'entreprise : 31 jours en arrière, 16 heures d'amplitude (aussi imposées par la base). */
+/** Règles validées avec l'entreprise : 31 jours en arrière (sauf RH et propriétaire pour un autre), 16 heures d'amplitude (aussi imposées par la base). */
 const MAX_DAYS_BACK = 31;
 const MAX_SPAN_MINUTES = 16 * 60;
 const MAX_LIST_DAYS = 62;
@@ -128,7 +128,7 @@ export class TimeEntriesService {
         left join platform.establishment s on s.id = e.establishment_id and s.company_id = e.company_id
         where e.id = ${employeeId}`.execute(trx);
       const { timezone } = rows[0];
-      const bounds = await this.checkedBounds(trx, dto, timezone);
+      const bounds = await this.checkedBounds(trx, dto, timezone, { anyPast: onBehalf && await this.canEnterOldHours(trx, ctx, employeeId) });
       const id = randomUUID();
       await sql`insert into worktime.time_entry (company_id, id, employee_id, work_date, started_at, ended_at)
         values (${ctx.companyId}, ${id}, ${employeeId}, ${dto.date}::date, ${bounds.startedAt}, ${bounds.endedAt})`.execute(trx);
@@ -147,7 +147,8 @@ export class TimeEntriesService {
       if (!dto.reason && onBehalf) throw apiError.invalidField('reason', 'requiredOnBehalf');
       if (!dto.reason && ['disputed', 'correction_requested'].includes(entry.status)) throw apiError.invalidField('reason', 'required');
       // Le jour d'origine reste permis au-delà de 31 jours : une correction peut être demandée tard.
-      const bounds = await this.checkedBounds(trx, dto, entry.timezone, entry.work_date);
+      const bounds = await this.checkedBounds(trx, dto, entry.timezone,
+        { keptDate: entry.work_date, anyPast: onBehalf && await this.canEnterOldHours(trx, ctx, entry.employee_id) });
       await this.addVersion(trx, ctx, { id, timezone: entry.timezone, onBehalf, ...bounds, ...dto, version: entry.version + 1 });
     });
   }
@@ -273,6 +274,8 @@ export class TimeEntriesService {
   }
 
   private async lockEntry(trx: Trx, ctx: RequestContext, id: string): Promise<LockedEntry | undefined> {
+    // Avant la ligne : une clôture prend ce verrou en exclusif, puis les déclarations.
+    await sql`select worktime.lock_hours(${ctx.companyId})`.execute(trx);
     const { rows } = await sql<LockedEntry>`
       select te.id, te.employee_id, e.membership_id, te.status, te.current_version_no as version,
              to_char(te.work_date, 'YYYY-MM-DD') as work_date,
@@ -289,8 +292,14 @@ export class TimeEntriesService {
     return rows[0];
   }
 
+  /** Oubli découvert tard : ceux qui clôturent les mois (RH, propriétaire) saisissent sans limite d'ancienneté. */
+  private async canEnterOldHours(trx: Trx, ctx: RequestContext, employeeId: string): Promise<boolean> {
+    const { rows } = await sql<{ allowed: boolean }>`select iam.can(${ctx.membershipId}, 'attendance.close_period', ${employeeId}) as allowed`.execute(trx);
+    return rows[0].allowed;
+  }
+
   /** Instants et durée calculés par la base ; règles de saisie. `keptDate` : jour déjà déclaré, toujours permis. */
-  private async checkedBounds(trx: Trx, h: HoursInput, timezone: string, keptDate?: string) {
+  private async checkedBounds(trx: Trx, h: HoursInput, timezone: string, opts: { keptDate?: string; anyPast: boolean }) {
     const { rows } = await sql<{ startedAt: Date; endedAt: Date; span: number; future: boolean; daysBack: number }>`
       select b.o_started_at as "startedAt", b.o_ended_at as "endedAt",
              (extract(epoch from b.o_ended_at - b.o_started_at) / 60)::integer as span,
@@ -298,7 +307,7 @@ export class TimeEntriesService {
       from worktime.shift_bounds(${h.date}::date, ${h.start}::time, ${h.end}::time, ${timezone}) b`.execute(trx);
     const { startedAt, endedAt, span, future, daysBack } = rows[0];
     if (daysBack < 0) throw apiError.invalidField('date', 'notInFuture');
-    if (daysBack > MAX_DAYS_BACK && h.date !== keptDate) throw apiError.invalidField('date', 'tooOld');
+    if (daysBack > MAX_DAYS_BACK && !opts.anyPast && h.date !== opts.keptDate) throw apiError.invalidField('date', 'tooOld');
     if (span <= 0 || span > MAX_SPAN_MINUTES) throw apiError.invalidField('end', 'maxSpan');
     if (future) throw apiError.invalidField('end', 'notInFuture');
     if (h.breakMinutes >= span) throw apiError.invalidField('breakMinutes', 'shorterThanSpan');

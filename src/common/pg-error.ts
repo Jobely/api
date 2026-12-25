@@ -27,6 +27,10 @@ export function mapPgError(e: unknown): unknown {
     case 'JB040': return apiError.conflict('period_closed', 'Ce mois est clôturé.');
     case 'JB041': return apiError.timeEntryNotEditable();
     case 'JB042': return apiError.selfReviewForbidden();
+    case 'JB043': return apiError.conflict('period_has_pending', 'Il reste des heures à confirmer.');
+    case 'JB044': return apiError.conflict('period_not_ended', 'Ce mois n\'est pas terminé.');
+    case 'JB045': return apiError.conflict('period_not_closed', 'Ce mois n\'est pas clôturé.');
+    case 'JB046': return apiError.permissionDenied();
   }
   switch (e.constraint) {
     case 'employee_company_id_employee_number_key': return apiError.employeeNumberTaken();

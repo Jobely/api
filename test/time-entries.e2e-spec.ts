@@ -126,6 +126,28 @@ describe('Déclaration des heures', () => {
     expect(both.find((x) => x.status === 409)!.body.code).toBe('time_entry_changed');
   });
 
+  it('au-delà de 31 jours : RH et propriétaire seulement, pour un autre et avec un motif', async () => {
+    const hr = await t.addMember(owner, 'hr_manager');
+    const chief = await t.addMember(owner, 'team_leader');
+    await reportsTo(kossi.employeeId, chief);
+    const old = { date: day(90), employeeId: kossi.employeeId, reason: 'Oubli' };
+    const tooOld = { field: 'date', rules: ['tooOld'] };
+    expect(field(await declare(chief, old))).toEqual(tooOld);
+    expect(field(await declare(hr, { ...old, reason: undefined }))).toEqual({ field: 'reason', rules: ['requiredOnBehalf'] });
+    const e = await declared(hr, old);
+    await declared(owner, { ...old, date: day(400) });
+    expect((await correct(owner, e.id, { date: day(91), reason: 'Veille' })).status).toBe(200);
+    expect(field(await declare(owner, { date: day(32) }))).toEqual(tooOld); // ses propres heures
+    // RH d'un département : limite levée pour ses collaborateurs seulement.
+    const department = await t.addDepartment(owner, 'Atelier');
+    const local = await t.addMember(owner, 'hr_manager', { type: 'department', id: department });
+    const inside = await t.addEmployee(owner, { departmentId: department });
+    await declared(local, { ...old, employeeId: inside });
+    expect((await declare(local, { ...old, date: day(95) })).status).toBe(404);
+    await closeMonth(day(100), day(80));
+    expect((await declare(hr, { ...old, date: day(85) })).body.code).toBe('period_closed');
+  });
+
   it('correction : le jour d\'origine reste permis après 31 jours', async () => {
     const e = await declared(kossi, { date: day(31) });
     // Simule une déclaration plus ancienne, sans passer par l'API.

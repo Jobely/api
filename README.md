@@ -140,14 +140,14 @@ E-mails envoyés par `src/reminders` à chaque membre actif ayant `subscriptions
 Brevo : l'expéditeur doit être validé, et le blocage des adresses IP inconnues désactivé (*Security → Authorized IPs*), car l'adresse sortante de Railway peut changer.
 
 ## Heures
-Plan validé en 3 lots : 1. déclarer (fait) ; 2. valider et nommer un responsable (fait) ; 3. clôturer le mois.
+Plan validé en 3 lots : 1. déclarer (fait) ; 2. valider et nommer un responsable (fait) ; 3. clôturer le mois (fait).
 - **Saisie** : jour, début, fin, pause, après coup. Heures locales du fuseau de l'établissement, sinon de l'entreprise. Une fin avant le début est celle du lendemain ; la déclaration reste rattachée au jour de début. Durée calculée par le serveur, changements d'heure compris.
-- **Limites** : 16 h par déclaration, 31 jours en arrière (une correction peut garder un jour plus ancien), jamais dans le futur, jamais deux déclarations sur la même plage (409 `time_entry_overlap`, garanti par la base même en cas d'envois simultanés).
+- **Limites** : 16 h par déclaration, 31 jours en arrière (une correction peut garder un jour plus ancien), sans limite pour les RH et le propriétaire **saisissant pour un autre** (droit `attendance.close_period` sur ce collaborateur), jamais dans le futur, jamais deux déclarations sur la même plage (409 `time_entry_overlap`, garanti par la base même en cas d'envois simultanés).
 - **Corriger** : libre tant que les heures ne sont pas confirmées (409 `time_entry_not_editable` ensuite). `version` est la version affichée ; dépassée : 409 `time_entry_changed`. Répondre à une contestation ou à une demande de correction exige `reason`.
 - **Annuler** : la déclaration passe à 0 h avec un motif et libère sa plage. Rien n'est supprimé.
 - **Pour un autre** (`employeeId`) : exige `attendance.review` sur ce collaborateur (responsable direct, RH, propriétaire) et `reason` ; nom et motif restent visibles, l'opération est auditée. Fiche archivée : refus, la réintégrer d'abord.
 - **Mois clôturé** : ni ajout, ni modification, ni déplacement (409 `period_closed`).
-- **Garanti par la base** (migration 024) : l'API ajoute une version (`worktime.time_entry_version`) ; un déclencheur en déduit durée, plage, état et journal. `jobly_api` ne peut ni supprimer une déclaration, ni réécrire une durée, ni créer ou fermer une période.
+- **Garanti par la base** (migration 024) : l'API ajoute une version (`worktime.time_entry_version`) ; un déclencheur en déduit durée, plage, état et journal. `jobly_api` ne peut ni supprimer une déclaration, ni réécrire une durée, ni écrire dans les périodes.
 - Non couvert, à cadrer avec la paie : heures supplémentaires, plannings.
 
 ### Contrôle
@@ -157,6 +157,14 @@ Plan validé en 3 lots : 1. déclarer (fait) ; 2. valider et nommer un responsab
 - `own`, `editable`, `canConfirm` et `canContest` sont calculés par le serveur : l'application n'affiche que les actions possibles.
 - **Garanti par la base** (migration 025) : transitions, interdiction de l'auto-contrôle, auteur et date de confirmation.
 - Limite : pas encore de notification ; les heures renvoyées apparaissent dans « À traiter » sur l'accueil.
+
+### Clôture mensuelle
+- **Clôturer** : propriétaire ou RH, avec un droit sur **toute l'entreprise** (un RH limité à un département est refusé). Seulement un mois terminé, à l'heure de l'entreprise (409 `period_not_ended`), et tout le mois ou rien : une seule déclaration non confirmée suffit à refuser (409 `period_has_pending`), même ramenée à 0 h.
+- **Effet** : déclarations à l'état `closed`, plus aucun ajout ni changement (409 `period_closed`). L'auteur et la date de confirmation sont conservés.
+- **Rouvrir** : propriétaire seulement, motif obligatoire. Les heures redeviennent confirmées ; pour en corriger une, il faut encore la renvoyer. Motif et auteur restent sur le mois (`worktime.time_period_event`), sur chaque déclaration et dans l'audit.
+- Le récapitulatif montre aussi les collaborateurs **sans aucune heure** ; cela n'empêche pas de clôturer.
+- **Garanti par la base** (migration 026) : `worktime.close_month` et `worktime.reopen_month` sont les seuls chemins. Une clôture attend les saisies en cours, et inversement (`worktime.lock_hours`, à prendre avant de verrouiller une déclaration).
+- À prévoir avec la paie : interdire la réouverture d'un mois déjà payé.
 
 ### Responsable direct
 - `PUT /employees/:id/manager` donne le rôle système `team_leader`, limité aux collaborateurs directs, et le retire quand la personne n'en a plus. L'historique (`org.reporting_line`) est conservé.
@@ -245,6 +253,9 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 | POST | `/time-entries/:id/confirm` | Confirme (`version`) ; `attendance.approve` |
 | POST | `/time-entries/:id/request-correction`, `/time-entries/:id/contest` | Renvoie au collaborateur (`version`, `reason`) |
 | POST | `/time-entries/:id/maintain` | Le collaborateur maintient des heures contestées (`version`, `reason`) |
+| GET | `/time-periods/:month` | Mois (`AAAA-MM`) : heures par collaborateur, déclarations à confirmer, historique, `canClose`, `canReopen` ; `attendance.close_period` |
+| POST | `/time-periods/:month/close` | Clôture le mois |
+| POST | `/time-periods/:month/reopen` | Rouvre (`reason`) ; `attendance.reopen_period`, propriétaire seulement |
 | GET | `/subscription` | État, formule, date payée, renouvellement attendu (`renewalDue`), changement prévu, usage, demande en attente (`subscriptions.view`) |
 | GET | `/subscription/plans` | Formules publiques et prix de la région ; `prices` vide : sur demande |
 | POST | `/subscription/quote` | Devis sans engagement (`planId` + `interval`, ou vide pour le renouvellement) ; `subscriptions.manage` |
