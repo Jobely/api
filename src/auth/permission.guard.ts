@@ -21,6 +21,9 @@ export type PermissionCode =
   | 'attendance.approve'
   | 'attendance.close_period'
   | 'attendance.reopen_period'
+  | 'leave.view'
+  | 'leave.manage_types'
+  | 'leave.adjust_balance'
   | 'organization.manage'
   | 'subscriptions.view'
   | 'subscriptions.manage';

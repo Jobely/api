@@ -31,6 +31,8 @@ export function mapPgError(e: unknown): unknown {
     case 'JB044': return apiError.conflict('period_not_ended', 'Ce mois n\'est pas terminé.');
     case 'JB045': return apiError.conflict('period_not_closed', 'Ce mois n\'est pas clôturé.');
     case 'JB046': return apiError.permissionDenied();
+    case 'JB050': return apiError.conflict('leave_balance_insufficient', 'Solde de congés insuffisant.');
+    case 'JB051': return apiError.conflict('own_balance_forbidden', 'Votre solde doit être corrigé par quelqu\'un d\'autre.');
   }
   switch (e.constraint) {
     case 'employee_company_id_employee_number_key': return apiError.employeeNumberTaken();
@@ -43,6 +45,8 @@ export function mapPgError(e: unknown): unknown {
     case 'price_region_country_pkey': return apiError.conflict('country_in_other_region', 'Un pays de la liste appartient déjà à une autre région.');
     case 'settings_default_region_id_fkey': return apiError.invalidField('defaultRegionId', 'exists');
     case 'time_entry_no_overlap': return apiError.conflict('time_entry_overlap', 'Des heures sont déjà déclarées sur cette plage.');
+    case 'leave_type_active_name': return apiError.conflict('leave_type_name_taken', 'Un type d\'absence porte déjà ce nom.');
+    case 'holiday_calendar_id_holiday_on_key': return apiError.conflict('holiday_exists', 'Ce jour férié est déjà enregistré.');
     case 'invitation_open_email': return apiError.emailUnavailable();
   }
   return e;

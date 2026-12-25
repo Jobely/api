@@ -108,7 +108,7 @@ E-mails envoyés par `src/reminders` à chaque membre actif ayant `subscriptions
 - **Une seule règle** : `billing.renewal_days_left()` compte les jours calendaires dans le fuseau de l'entreprise. Les e-mails et le champ `renewalDue` de `GET /subscription` (bandeau « Renouveler » de l'application) s'en servent tous les deux.
 - **Tâche interne à l'API**, toutes les 15 minutes, envois entre 8 h et 20 h heure de l'entreprise. Aucun service Railway à ajouter, mais l'API doit rester allumée (ne pas activer la mise en veille *Serverless*).
 - **Sans doublon** : `billing.reminder` réserve chaque envoi (personne, échéance ou essai, palier) avant l'appel à Brevo, même avec plusieurs instances. Échec : nouvel essai après 30 minutes, 5 au plus. Un palier manqué est rattrapé avant le suivant. Seul cas de doublon possible : l'API s'arrête entre l'accord de Brevo et son enregistrement.
-- **Droits** : le rôle `jobly_scheduler` (`DbService.withScheduler`, réservé à `src/reminders`) n'exécute que deux fonctions et ne lit aucune table. Les requêtes des utilisateurs ne peuvent pas les appeler.
+- **Droits** : le rôle `jobly_scheduler` (`DbService.withScheduler`, réservé à `src/reminders` et au crédit des congés) n'exécute que trois fonctions et ne lit aucune table. Les requêtes des utilisateurs ne peuvent pas les appeler.
 - L'e-mail ne contient ni lien ni montant : une messagerie n'ouvre pas l'application, et le prix du jour s'affiche sur le bouton.
 - `BREVO_API_KEY` ou `EMAIL_SENDER_ADDRESS` absente : rappels désactivés, signalé au démarrage dans les journaux.
 
@@ -169,6 +169,19 @@ Plan validé en 3 lots : 1. déclarer (fait) ; 2. valider et nommer un responsab
 ### Responsable direct
 - `PUT /employees/:id/manager` donne le rôle système `team_leader`, limité aux collaborateurs directs, et le retire quand la personne n'en a plus. L'historique (`org.reporting_line`) est conservé.
 - Refus : fiche sans compte (`manager_without_account`), boucle hiérarchique (`manager_cycle`), se nommer responsable sans avoir déjà le droit de contrôler. Archiver un responsable libère ses collaborateurs ; le réintégrer ne lui rend pas ce rôle.
+
+## Congés et absences
+Plan validé en 3 lots : 1. types, jours fériés, soldes (fait) ; 2. demander, déclarer, valider ; 3. report de fin d'année, départs, récapitulatif du mois.
+
+**Principe : Jobely propose et avertit, l'entreprise décide.** Ce qui pourrait être une interdiction est un réglage par type d'absence.
+
+- **Point de départ** créé avec chaque entreprise (`absence.seed_company`), entièrement modifiable : congé payé, permission, maladie, événement familial, congé sans solde, maternité, paternité. Un type se désactive, il ne se supprime pas.
+- **Réglages d'un type** : payé ou non, accord demandé ou **simple déclaration** (maladie : déclaration, sans justificatif), déduit d'un solde, solde insuffisant (`warn` par défaut, ou `block`), jours acquis par mois, déclaration dans le passé (`maxDaysBack` : 0 = à partir du jour même, `null` = sans limite), type masqué au responsable. Les réglages d'accord, de délai et de confidentialité s'appliqueront aux demandes (lot 2).
+- **Jours décomptés** : lundi à samedi par défaut. **Jours fériés** : saisis par l'entreprise, aucune liste préremplie.
+- **Solde** = somme de mouvements jamais modifiés (`absence.leave_ledger_entry`). Solde de départ et corrections : RH ou propriétaire, motif obligatoire visible par l'intéressé, audit. Nul ne corrige le sien, sauf le propriétaire (tracé). Un solde négatif est permis.
+- **Crédit mensuel** (`absence.credit_leave`, toutes les heures, rôle `jobly_scheduler`) : à la fin du mois, à l'heure de l'entreprise, une seule fois par personne et par mois, avec rattrapage après une panne. Arrivée en cours de mois : au prorata, arrondi à la demi-journée. Il commence avec le mois où le taux est fixé, sans rétroactivité ; seules les fiches non archivées au moment du crédit sont créditées. Une absence non payée ne réduit pas le crédit : à corriger à la main.
+- **Taux proposé** par pays en base (`absence.country_default`) : Togo 2,5 jours, **à faire confirmer par un juriste ou un comptable**. Autre pays : aucun crédit tant que l'entreprise n'a pas saisi de taux.
+- **Droits** : l'organisation demande `leave.manage_types` sur **toute l'entreprise** ; les soldes d'un autre, `leave.adjust_balance` sur ce collaborateur (sinon 404, tentative auditée). Codes : 409 `leave_type_name_taken`, `holiday_exists`, `own_balance_forbidden`.
 
 ## Paiement
 - **Page hébergée par le prestataire** : ni l'application ni l'API ne voient un numéro de carte. `POST /subscription/invoices/:id/pay` renvoie l'adresse à ouvrir dans le navigateur ; un double clic ou une reprise rendent la même page.
@@ -256,6 +269,13 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 | GET | `/time-periods/:month` | Mois (`AAAA-MM`) : heures par collaborateur, déclarations à confirmer, historique, `canClose`, `canReopen` ; `attendance.close_period` |
 | POST | `/time-periods/:month/close` | Clôture le mois |
 | POST | `/time-periods/:month/reopen` | Rouvre (`reason`) ; `attendance.reopen_period`, propriétaire seulement |
+| GET, PUT | `/leave/settings` | Types d'absence et jours décomptés ; modifier les jours décomptés |
+| POST | `/leave/types` | Ajoute un type d'absence |
+| PATCH | `/leave/types/:id` | Règle, désactive ou réactive un type |
+| GET | `/leave/holidays?year=` | Jours fériés d'une année (tous les collaborateurs) |
+| POST, DELETE | `/leave/holidays`, `/leave/holidays/:id` | Ajoute ou supprime un jour férié |
+| GET | `/leave/balances?employeeId=` | Soldes et 50 derniers mouvements, les siens par défaut |
+| POST | `/leave/balances/adjust` | Ajoute ou retire des jours, avec un motif |
 | GET | `/subscription` | État, formule, date payée, renouvellement attendu (`renewalDue`), changement prévu, usage, demande en attente (`subscriptions.view`) |
 | GET | `/subscription/plans` | Formules publiques et prix de la région ; `prices` vide : sur demande |
 | POST | `/subscription/quote` | Devis sans engagement (`planId` + `interval`, ou vide pour le renouvellement) ; `subscriptions.manage` |

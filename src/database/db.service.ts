@@ -96,7 +96,7 @@ export class DbService implements OnModuleDestroy {
     });
   }
 
-  /** Tâches automatiques, sans utilisateur : rappels d'abonnement de toutes les entreprises. Réservé à src/reminders. */
+  /** Tâches automatiques, sans utilisateur : rappels d'abonnement et crédit des congés de toutes les entreprises. Réservé à src/reminders et src/leave/leave-credit.service.ts. */
   withScheduler<T>(fn: (trx: Trx) => Promise<T>): Promise<T> {
     return this.kysely.transaction().execute(async (trx) => {
       await sql`set local role jobly_scheduler`.execute(trx);

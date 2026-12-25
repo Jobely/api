@@ -82,7 +82,7 @@ Offres (24/12/2026), identiques pour tous les pays : Basique 15 €/10, Startup 
 pour le moment. Mentions de facture : à confirmer.
 `billing.paid_period` est la seule source de vérité du payé ; seule `billing.settle_invoice` y écrit, uniquement via
 `billing.record_payment` (rôle `jobly_billing`), après relecture du paiement chez le prestataire. `DbService.withAdmin` est réservé à
-`src/admin`, `DbService.withBilling` à `src/payments`, `DbService.withScheduler` à `src/reminders`. `PAYMENT_PROVIDER=test` est refusé en production.
+`src/admin`, `DbService.withBilling` à `src/payments`, `DbService.withScheduler` à `src/reminders` et au crédit des congés. `PAYMENT_PROVIDER=test` est refusé en production.
 FedaPay : XOF et mobile money uniquement (clients en euros non encaissables pour l'instant), frais à la charge de Jobely, pas de prélèvement automatique, clé `sk_live` exigée en
 production et `sk_sandbox` ailleurs.
 Politique de confidentialité servie et versionnée par l'API (brouillon à valider par un juriste) : l'invité doit cocher « J'ai lu ». L'écran web de l'espace admin viendra dans un projet séparé.
@@ -97,10 +97,17 @@ La durée et l'historique ne s'écrivent que par l'ajout d'une ligne `worktime.t
 que par `worktime.close_month` / `reopen_month`. Prendre `worktime.lock_hours` avant de verrouiller une déclaration (sinon interblocage avec une clôture).
 Le rôle `team_leader` est posé et retiré par `src/employees/reporting-line.ts` uniquement, avec la ligne `org.reporting_line`. Pas encore de notification des heures renvoyées.
 
+**Module congés** (branche `feature/conges`, partie de `feature/pointage`), plan validé en 3 lots : 1. types, jours fériés, soldes, crédit mensuel
+(fait, relié) ; 2. demander (congés, permissions, maladie déclarée sans justificatif), valider, absences de l'équipe ; 3. report, départs, récapitulatif du mois.
+Principe voulu par l'utilisateur : **Jobely conseille et avertit, l'entreprise décide**. Toute nouvelle règle de congés est un réglage, pas un blocage.
+Décisions : solde insuffisant = avertissement par défaut ; collègue déjà absent = signalé sans bloquer ; responsable direct, RH ou propriétaire valident en une étape ;
+le responsable ne voit pas un type confidentiel ; report sans perte automatique ; aucun envoi de justificatif ; 2,5 jours par mois au Togo, à confirmer, en base.
+Le solde ne change que par l'ajout d'une ligne `absence.leave_ledger_entry` ; les crédits ne s'écrivent que par `absence.credit_leave`. Codes SQL : JB05x.
+
 ## À faire ensuite (ordre convenu)
 1. ~~Valider le déploiement Railway et relier `Jobely/api`~~ : fait.
 2. ~~Module **employés**~~ : fait, à fusionner avec les abonnements (sinon une entreprise bloquée ne peut pas s'abonner).
-3. **Abonnements/paiements** (4 lots faits ; prestataire définitif à choisir), puis heures (3 lots faits), puis congés, puis paie.
+3. **Abonnements/paiements** (4 lots faits ; prestataire définitif à choisir), puis heures (3 lots faits), puis congés (lot 1 fait), puis paie.
 4. App Flutter (branche `feature/api` de `Jobely/mobile`) : inscription, connexion, abonnement, paiement, invitations, heures (déclaration, contrôle, clôture) et responsables reliés ;
    chaque nouveau module d'API est à y relier (codes d'erreur stables : `invalid_credentials`,
    `rate_limited`, `email_unavailable`, `session_revoked`, `validation_error`… à mapper sur `AppFailureType`).
