@@ -22,6 +22,7 @@ export interface DeviceSessionTable {
   company_id: string | null;
   membership_id: string | null;
   token_family: string;
+  rotated_from: string | null;
   refresh_token_hash: Buffer;
   device_label: string | null;
   user_agent: string | null;

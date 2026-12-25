@@ -53,7 +53,7 @@ export MIGRATION_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/jobl
        JOBLY_API_DB_PASSWORD=test-password-0123456789-abcdef
 pnpm build && pnpm migrate && pnpm test   # build : la commande create-admin testée utilise dist/
 ```
-Les tests e2e couvrent : FedaPay (faux serveur local : création, signature, statuts, devises, pannes ; aucun appel réel), paiement (page, webhook signé, rejeu, montant inexact, double paiement, droits), abonnement (accès par date, changements, factures, droits en base), espace admin (accès, étanchéité, formules, régions, prix), permissions, blocage par abonnement, page d'invitation et mot de passe provisoire, inscription, login, verrouillage, rotation/réutilisation du refresh, logout, validation, isolation entre entreprises.
+Les tests e2e couvrent : FedaPay (faux serveur local : création, signature, statuts, devises, pannes ; aucun appel réel), paiement (page, webhook signé, rejeu, montant inexact, double paiement, droits), abonnement (accès par date, changements, factures, droits en base), espace admin (accès, étanchéité, formules, régions, prix), permissions, blocage par abonnement, page d'invitation et mot de passe provisoire, inscription, login, verrouillage, renouvellement de session (réponse perdue, appels simultanés, jeton copié, fermeture au même instant), logout, validation, isolation entre entreprises.
 
 ## Déploiement Railway
 1. Pousser ce dépôt sur GitHub (`Jobely/api`).
@@ -166,6 +166,14 @@ Facultative au départ : après le mot de passe, un code affiché par une applic
 - **Téléphone et codes perdus** : le propriétaire réinitialise un collaborateur (`POST /security/employees/:id/mfa-reset`), pas les RH. Personne rattachée à plusieurs entreprises, ou propriétaire lui-même : **l'équipe Jobely vérifie l'identité**, puis `POST /admin/accounts/mfa-reset` (motif obligatoire). La personne est prévenue par e-mail, et chaque entreprise en garde la trace.
 - Pour la paie, seul le mot de passe est redemandé (décision du 25/12/2026).
 - Tout est écrit par `src/auth/mfa.service.ts` et les fonctions de la migration 040. `withContext` applique ces règles par défaut ; `allowWithoutMfa` (dans `OWN_ACCOUNT`) est réservé au compte de la personne.
+
+## Renouvellement de session
+Chaque `POST /auth/refresh` donne un nouveau jeton et ferme la session précédente. La règle est dans `platform.consume_refresh` (migration 042). Un jeton déjà renouvelé n'est encore accepté que dans deux cas :
+- **Réponse perdue** (réseau coupé, application fermée trop tôt) : la session qu'il avait donnée n'a jamais servi (`first_used_at`). Elle est fermée et remplacée, sans limite de délai avant l'expiration normale du jeton.
+- **Appels simultanés** : renouvelé depuis moins de 30 secondes. Les deux sessions vivent jusqu'au prochain renouvellement, qui ferme l'autre.
+
+Dans tout autre cas, le jeton a été copié : 401 `refresh_reuse_detected` et toutes les sessions de l'appareil sont fermées. **Limite connue** : une copie utilisée dans les 30 secondes n'est découverte qu'au renouvellement suivant.
+Une session fermée volontairement ne revit pas : renouvellement et fermetures prennent le même verrou sur le compte (`lockAccount`, `closeOtherSessions` dans `src/auth/close-sessions.ts`). Toute nouvelle fermeture de sessions doit le prendre d'abord.
 
 ## Appareils, connexions et journal
 - **Mes appareils** (`GET /me/devices`) : appareils connectés et 30 dernières tentatives (réussies, mot de passe ou code refusé). Déconnecter un appareil, ou tous les autres, a un effet immédiat.
@@ -389,8 +397,8 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 |---|---|---|
 | POST | `/auth/register-company` | Crée entreprise + propriétaire + essai (durée et formule réglées dans l'espace admin) ; renvoie la session |
 | POST | `/auth/login` | Connexion ; `code` si le compte est protégé, `companyId` si plusieurs entreprises |
-| POST | `/auth/refresh` | Rotation du refresh token |
-| POST | `/auth/logout` | Révoque la session |
+| POST | `/auth/refresh` | Renouvelle la session (nouveau jeton à chaque fois) |
+| POST | `/auth/logout` | Déconnecte cet appareil |
 | POST | `/auth/change-password` | Change le mot de passe (`currentPassword` sauf s'il est provisoire, `newPassword`) et ferme les autres sessions |
 | GET | `/me` | Profil, entreprise, employé, permissions, état de la double authentification |
 | POST | `/me/mfa/setup`, `/me/mfa/confirm` | Active la double authentification : clé, puis premier code (`code`) → `recoveryCodes` |
@@ -493,6 +501,6 @@ curl -X POST $URL/auth/register-company -H 'content-type: application/json' -d '
 
 ## Décisions et limites connues
 - **Ajouts au schéma v0.1** : migration 013 (fonctions `find_session_by_refresh_hash`, `revoke_session_family`, nécessaires au refresh car la RLS de `device_session` exige l'utilisateur) ; migration 014 (rôle `jobly_api`).
-- **À faire avant la production** : double refresh simultané (un second appel concurrent est traité comme une réutilisation et révoque la session), sauvegardes Railway et plan de restauration.
+- **À faire avant la production** : sauvegardes Railway et plan de restauration.
 - NestJS est fixé en v11 et Kysely en 0.28 (versions CommonJS compatibles Jest) ; TypeScript en 6.x (exigé par le CLI Nest).
 - Le port/hôte écoute sur `0.0.0.0`, `trust proxy` activé (proxy Railway).

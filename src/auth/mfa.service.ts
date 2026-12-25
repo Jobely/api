@@ -11,6 +11,7 @@ import { DbService, OWN_ACCOUNT, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
 import { EmailSender } from '../email/email-sender';
 import type { ClientMeta } from './auth.service';
+import { closeOtherSessions } from './close-sessions';
 import { countFailure } from './login-failures';
 import { mfaRemovedEmail } from './mfa-email';
 import { assertRecentPassword } from './recent-password';
@@ -74,8 +75,7 @@ export class MfaService {
       await sql`update platform.mfa_factor set confirmed_at = now(), last_used_at = now(), last_step = ${step}
                 where user_id = ${ctx.userId} and factor_type = 'totp'`.execute(trx);
       await sql`update platform.device_session set mfa_verified_at = now() where id = ${ctx.sessionId}`.execute(trx);
-      await sql`update platform.device_session set revoked_at = now(), revoked_reason = 'mfa_enabled'
-                where user_id = ${ctx.userId} and id <> ${ctx.sessionId} and revoked_at is null`.execute(trx);
+      await closeOtherSessions(trx, ctx, 'mfa_enabled');
       await this.audit(trx, ctx, 'account.mfa_enabled', meta);
       return { recoveryCodes: await this.newRecoveryCodes(trx, key, ctx.userId) };
     }, OWN_ACCOUNT);

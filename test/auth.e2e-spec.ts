@@ -110,20 +110,13 @@ describe('Authentification et isolation multi-entreprises', () => {
     expect(r.status).toBe(429);
   });
 
-  it('refresh : rotation, puis réutilisation de l\'ancien jeton = révocation de toute la famille', async () => {
+  it('refresh : rotation, l\'ancien jeton d\'accès ne sert plus (détails dans sessions.e2e-spec.ts)', async () => {
     const s = await register(`rot${uniq()}@demo.test`);
     const r1 = await http.post('/auth/refresh').send({ refreshToken: s.refreshToken });
     expect(r1.status).toBe(200);
     expect(r1.body.refreshToken).not.toBe(s.refreshToken);
-
-    const reuse = await http.post('/auth/refresh').send({ refreshToken: s.refreshToken });
-    expect(reuse.status).toBe(401);
-    expect(reuse.body.code).toBe('refresh_reuse_detected');
-
-    const afterReuse = await http.post('/auth/refresh').send({ refreshToken: r1.body.refreshToken });
-    expect(afterReuse.status).toBe(401);
-    const me = await http.get('/me').set('Authorization', `Bearer ${r1.body.accessToken}`);
-    expect(me.status).toBe(401);
+    expect((await http.get('/me').set('Authorization', `Bearer ${s.accessToken}`)).status).toBe(401);
+    expect((await http.get('/me').set('Authorization', `Bearer ${r1.body.accessToken}`)).status).toBe(200);
   });
 
   it('logout révoque la session immédiatement (jeton d\'accès inclus)', async () => {

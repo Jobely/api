@@ -147,6 +147,12 @@ La connexion est sans état : `POST /auth/login` est renvoyée complétée (`cod
 `withContext` refuse par défaut un compte protégé sans code, ou une protection exigée et non activée ; `allowWithoutMfa` (`OWN_ACCOUNT`) reste réservé au compte de la personne. `ACCOUNT_ENCRYPTION_KEY` : secret, à conserver hors de Railway.
 Une nouvelle action d'audit s'ajoute à `CATEGORIES` (`src/audit/audit-journal.service.ts`) si son premier mot est nouveau, et à `audit_labels.dart` dans l'application.
 
+**Renouvellement de session** (branche `feature/sessions`, partie de `feature/securite`), lot 1 du plan « sessions et sauvegardes » (fait) ; restent 2. sauvegarde indépendante chiffrée et restauration,
+3. activation sur Railway avec l'utilisateur. Un jeton déjà renouvelé n'est accepté que si la session donnée n'a jamais servi, ou dans les 30 secondes ; sinon l'appareil est déconnecté. Règle dans `platform.consume_refresh` seulement ;
+fermer des sessions exige d'abord `lockAccount` (`src/auth/close-sessions.ts`).
+Sauvegardes, décisions : copie chaque nuit hors de Railway chez un hébergeur européen S3, chiffrée à deux clés (clé de lecture hors ligne), 30 quotidiennes et 6 mensuelles, 24 h de perte au plus, retour en 2 h visé,
+alerte par e-mail, rôle PostgreSQL dédié ; formule Pro et retour à un instant précis avant le premier vrai client.
+
 ## À faire ensuite (ordre convenu)
 1. ~~Valider le déploiement Railway et relier `Jobely/api`~~ : fait.
 2. ~~Module **employés**~~ : fait, à fusionner avec les abonnements (sinon une entreprise bloquée ne peut pas s'abonner).
@@ -156,7 +162,7 @@ Une nouvelle action d'audit s'ajoute à `CATEGORIES` (`src/audit/audit-journal.s
    `rate_limited`, `email_unavailable`, `session_revoked`, `validation_error`… à mapper sur `AppFailureType`).
 
 ## Dette connue avant la production
-Un double refresh simultané révoque la session (traité comme une réutilisation), sauvegardes Railway et plan de
+Sauvegardes Railway et plan de
 restauration, politique de confidentialité validée et déclaration IPDCP. Ne jamais commiter de secrets ; en production, variables Railway uniquement.
 
 ## Méthode

@@ -8,10 +8,14 @@ import { APP_ENV } from '../config/config.module';
 import type { AppEnv } from '../config/env';
 import { DbService, OWN_ACCOUNT, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
+import { closeOtherSessions, lockAccount } from './close-sessions';
 import { ChangePasswordDto, LoginDto, RefreshDto, RegisterCompanyDto } from './dto/auth.dto';
 import { countFailure, recordLogin } from './login-failures';
 import { MfaService } from './mfa.service';
 import { TokenService } from './token.service';
+
+/** Deux appels plus rapprochés que cela viennent du même appareil. */
+const SIMULTANEOUS_SECONDS = 30;
 
 export interface ClientMeta { ip?: string; userAgent?: string; deviceLabel?: string }
 
@@ -172,9 +176,7 @@ export class AuthService implements OnModuleInit {
         .set({ password_hash: hash, temporary_password_expires_at: null, failed_login_count: 0, locked_until: null })
         .where('id', '=', ctx.userId).where('password_hash', '=', user.password_hash).returning('id').executeTakeFirst();
       if (!changed) throw apiError.sessionRevoked(); // course : mot de passe déjà changé ailleurs
-      await trx.updateTable('platform.device_session')
-        .set({ revoked_at: new Date(), revoked_reason: 'password_changed' })
-        .where('user_id', '=', ctx.userId).where('id', '!=', ctx.sessionId).where('revoked_at', 'is', null).execute();
+      await closeOtherSessions(trx, ctx, 'password_changed');
       await writeAudit(trx, ctx, {
         action: 'account.credentials_changed', resourceType: 'user_account', resourceId: ctx.userId, ip: meta.ip, userAgent: meta.userAgent,
         details: { first: user.temporary_password_expires_at !== null },
@@ -196,61 +198,45 @@ export class AuthService implements OnModuleInit {
   }
 
   // -------------------------------------------------------------------- refresh
-  /** Rotation : l'ancien jeton est révoqué (« rotated ») ; sa réutilisation révoque toute la famille. */
+  /**
+   * Rotation. Un jeton déjà renouvelé est encore accepté si la réponse s'est perdue ou si deux appels étaient simultanés ;
+   * sinon c'est une copie, et toutes les sessions de l'appareil sont fermées (règle dans platform.consume_refresh).
+   */
   async refresh(dto: RefreshDto, meta: ClientMeta): Promise<SessionResponse> {
-    const hash = this.tokens.hashRefreshToken(dto.refreshToken);
-    const found = await this.db.kysely.transaction().execute(async (trx) => {
-      const r = await sql<{
-        id: string; user_id: string; company_id: string | null; membership_id: string | null; token_family: string;
-        expires_at: Date; revoked_at: Date | null; revoked_reason: string | null;
-      }>`select * from platform.find_session_by_refresh_hash(${hash})`.execute(trx);
-      return r.rows[0];
-    });
-    if (!found || !found.company_id || !found.membership_id) throw apiError.invalidRefreshToken();
+    const session = await this.db.kysely.transaction().execute(async (trx) => {
+      const { rows: [r] } = await sql<{
+        o_result: 'ok' | 'reused' | 'invalid'; o_id: string; o_user_id: string; o_company_id: string; o_membership_id: string;
+        o_family: string; o_mfa_verified_at: Date | null;
+      }>`select * from platform.consume_refresh(${this.tokens.hashRefreshToken(dto.refreshToken)}, make_interval(secs => ${SIMULTANEOUS_SECONDS}))`.execute(trx);
+      if (r.o_result === 'reused') return null; // la fermeture doit être enregistrée : pas d'erreur dans la transaction
+      if (r.o_result === 'invalid') throw apiError.invalidRefreshToken();
 
-    if (found.revoked_at) {
-      if (found.revoked_reason === 'rotated') {
-        await sql`select platform.revoke_session_family(${found.token_family}, 'reuse_detected')`.execute(this.db.kysely);
-        throw apiError.refreshReuse();
-      }
-      throw apiError.invalidRefreshToken();
-    }
-    if (found.expires_at <= new Date()) throw apiError.invalidRefreshToken();
-
-    const companyId = found.company_id;
-    const membershipId = found.membership_id;
-    return this.db.withUser(found.user_id, async (trx) => {
-      const revoked = await trx.updateTable('platform.device_session')
-        .set({ revoked_at: new Date(), revoked_reason: 'rotated' })
-        .where('id', '=', found.id).where('revoked_at', 'is', null)
-        .returning(['id', 'mfa_verified_at']).executeTakeFirst();
-      if (!revoked) throw apiError.invalidRefreshToken(); // course : déjà consommé
-
-      const { rows } = await sql<CompanyRow>`select * from platform.list_user_companies(${found.user_id})`.execute(trx);
-      const company = rows.find((c) => c.membership_id === membershipId && c.company_id === companyId);
+      await sql`select set_config('app.current_user', ${r.o_user_id}, true)`.execute(trx);
+      const { rows } = await sql<CompanyRow>`select * from platform.list_user_companies(${r.o_user_id})`.execute(trx);
+      const company = rows.find((c) => c.membership_id === r.o_membership_id && c.company_id === r.o_company_id);
       if (!company) throw apiError.invalidRefreshToken(); // appartenance ou entreprise désactivée
 
-      return this.issueSession(trx, found.user_id, companyId, membershipId, company.display_name, meta,
-        { family: found.token_family, mfaVerifiedAt: revoked.mfa_verified_at });
+      return this.issueSession(trx, r.o_user_id, r.o_company_id, r.o_membership_id, company.display_name, meta,
+        { previous: { id: r.o_id, family: r.o_family }, mfaVerifiedAt: r.o_mfa_verified_at });
     });
+    if (!session) throw apiError.refreshReuse();
+    return session;
   }
 
   // ------------------------------------------------------------------- logout
   async logout(ctx: RequestContext): Promise<void> {
-    await this.db.withContext(ctx, (trx) =>
-      trx.updateTable('platform.device_session')
-        .set({ revoked_at: new Date(), revoked_reason: 'logout' })
-        .where('id', '=', ctx.sessionId).where('revoked_at', 'is', null).execute(),
-      { ...OWN_ACCOUNT, allowTemporaryPassword: true },
-    );
+    await this.db.withContext(ctx, async (trx) => {
+      await lockAccount(trx, ctx);
+      await sql`select platform.revoke_session_family(token_family, 'logout') from platform.device_session where id = ${ctx.sessionId}`.execute(trx);
+    }, { ...OWN_ACCOUNT, allowTemporaryPassword: true });
   }
 
   // ------------------------------------------------------------------ interne
   private async issueSession(
     trx: Trx, userId: string, companyId: string, membershipId: string, companyName: string,
-    meta: ClientMeta, opts: { family?: string; mfaVerifiedAt?: Date | null } = {},
+    meta: ClientMeta, opts: { previous?: { id: string; family: string }; mfaVerifiedAt?: Date | null } = {},
   ): Promise<SessionResponse> {
-    const family = opts.family ?? randomUUID();
+    const family = opts.previous?.family ?? randomUUID();
     const refresh = this.tokens.newRefreshToken();
     const expires = new Date(Date.now() + this.env.refreshTokenTtlDays * 86_400_000);
     const session = await trx.insertInto('platform.device_session').values({
@@ -258,6 +244,7 @@ export class AuthService implements OnModuleInit {
       company_id: companyId,
       membership_id: membershipId,
       token_family: family,
+      rotated_from: opts.previous?.id ?? null,
       refresh_token_hash: refresh.hash,
       device_label: meta.deviceLabel?.slice(0, 100) ?? null,
       user_agent: meta.userAgent?.slice(0, 300) ?? null,
@@ -267,7 +254,7 @@ export class AuthService implements OnModuleInit {
       revoked_at: null,
       revoked_reason: null,
     }).returning('id').executeTakeFirstOrThrow();
-    if (!opts.family) await recordLogin(trx, userId, 'login', meta, { companyId, family });
+    if (!opts.previous) await recordLogin(trx, userId, 'login', meta, { companyId, family });
 
     const accessToken = this.tokens.signAccess({ userId, companyId, membershipId, sessionId: session.id });
     return {
