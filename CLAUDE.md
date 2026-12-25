@@ -123,7 +123,7 @@ Versements : l'entreprise note ce qu'elle a déjà payé (`payroll.payout`, ajou
 PDF et CSV produits à la demande, jamais conservés, sans montant dans l'audit ; accès communs dans `src/payroll/payroll-scope.ts`. `pdfkit` reste en 0.20 (la 0.21 est ESM et casse Jest).
 
 **Module notifications** (branche `feature/notifications`, partie de `feature/paie`), plan validé en 3 lots : 1. dans l'application (fait, relié) ; 2. sur le téléphone
-(fait côté code, relié : Firebase, FCM HTTP v1 par `fid` ; envoi réel à vérifier avec la clé de compte de service ; iPhone à compléter quand le compte Apple Developer existera) ; 3. choix de chacun par catégorie et rappels réglés par l'entreprise.
+(fait, relié : Firebase, FCM HTTP v1 par `fid` ; envoi réel vérifié sur Android ; iPhone à compléter quand le compte Apple Developer existera) ; 3. choix de chacun par catégorie et rappels réglés par l'entreprise.
 Décisions : prévenir pour agir ou pour une décision, jamais pour ses propres actions ; jamais de montant, motif, type ni raison d'absence ; texte général sur l'écran verrouillé ;
 rien sur le téléphone entre 20 h et 7 h (heure de l'entreprise) ; rappels désactivés au départ ; pas d'e-mail en double ; lues effacées après 90 jours, toutes après un an.
 Toute écriture passe par `src/notifications/notify.ts`, dans la transaction de l'opération ; un nouvel événement s'ajoute au type `NotificationKind`, à la contrainte `notification_known_kind` et à l'application.
