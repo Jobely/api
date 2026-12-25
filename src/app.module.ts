@@ -3,6 +3,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AdminModule } from './admin/admin.module';
 import { AuditModule } from './audit/audit.module';
+import { BackupsModule } from './backups/backups.module';
 import { AuthModule } from './auth/auth.module';
 import { APP_ENV, ConfigModule } from './config/config.module';
 import type { AppEnv } from './config/env';
@@ -49,6 +50,7 @@ import { TimePeriodsModule } from './time-periods/time-periods.module';
     PayrollModule,
     RemindersModule,
     NotificationsModule,
+    BackupsModule,
   ],
   controllers: [HealthController, LegalController, ReferenceController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

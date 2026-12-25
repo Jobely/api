@@ -28,3 +28,14 @@ jobs:
       - run: pnpm build
       - run: pnpm migrate
       - run: pnpm test
+      # Sauvegarde et restauration complètes, sur une base remplie par quelques suites.
+      - name: Essai de sauvegarde et de restauration
+        env:
+          MIGRATION_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/jobly_sauvegarde
+          DATABASE_URL: postgresql://jobly_api:test-password-0123456789-abcdef@localhost:5432/jobly_sauvegarde
+          SOURCE_DB: jobly_sauvegarde
+        run: |
+          docker run --rm --network host -e PGPASSWORD=postgres postgres:18 createdb -h localhost -U postgres jobly_sauvegarde
+          pnpm migrate
+          pnpm exec jest --runInBand --forceExit '(pay-month|two-step|admin.e2e)'
+          backup/test.sh host local

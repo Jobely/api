@@ -14,6 +14,7 @@ export interface AppEnv {
   swaggerEnabled: boolean;
   corsOrigins: string[];
   throttleDisabled: boolean; // tests uniquement
+  automaticTasks: boolean; // non : ni rappel, ni notification, ni crédit de congés (tests, ou contrôle d'une base restaurée)
   paymentProvider: 'none' | 'test' | 'fedapay'; // none : le paiement répond 503
   fedapay?: { secretKey: string; webhookSecret?: string; apiUrl: string };
   publicApiUrl?: string; // adresse de l'API vue du téléphone (page de paiement de test)
@@ -30,6 +31,7 @@ export interface AppEnv {
   emailSenderAddress?: string;
   emailSenderName: string;
   contactEmail?: string; // adresse affichée dans « Contacter l'équipe »
+  alertEmail?: string; // reçoit l'alerte si la sauvegarde de la nuit manque ; absente : aucune surveillance
 }
 
 function required(name: string): string {
@@ -54,9 +56,9 @@ function storeUrl(name: string): string | undefined {
   return v;
 }
 
-function contactEmail(): string | undefined {
-  const v = process.env.CONTACT_EMAIL?.trim() || undefined;
-  if (v && !/^[^\s@<>?&]+@[^\s@<>?&]+\.[^\s@<>?&]+$/.test(v)) throw new Error('CONTACT_EMAIL invalide.');
+function emailAddress(name: 'CONTACT_EMAIL' | 'ALERT_EMAIL'): string | undefined {
+  const v = process.env[name]?.trim() || undefined;
+  if (v && !/^[^\s@<>?&]+@[^\s@<>?&]+\.[^\s@<>?&]+$/.test(v)) throw new Error(`${name} invalide.`);
   return v;
 }
 
@@ -122,6 +124,7 @@ export function loadEnv(): AppEnv {
     refreshTokenTtlDays: Number(process.env.REFRESH_TOKEN_TTL_DAYS ?? 30),
     swaggerEnabled: (process.env.SWAGGER_ENABLED ?? (nodeEnv === 'production' ? 'false' : 'true')) === 'true',
     throttleDisabled: nodeEnv !== 'production' && process.env.THROTTLE_DISABLED === 'true',
+    automaticTasks: nodeEnv !== 'test' && process.env.AUTOMATIC_TASKS !== 'off',
     adminEncryptionKey: process.env.ADMIN_ENCRYPTION_KEY ? parseEncryptionKey(process.env.ADMIN_ENCRYPTION_KEY, 'ADMIN_ENCRYPTION_KEY') : undefined,
     accountEncryptionKey: process.env.ACCOUNT_ENCRYPTION_KEY ? parseEncryptionKey(process.env.ACCOUNT_ENCRYPTION_KEY, 'ACCOUNT_ENCRYPTION_KEY') : undefined,
     payrollEncryptionKey: process.env.PAYROLL_ENCRYPTION_KEY ? parseEncryptionKey(process.env.PAYROLL_ENCRYPTION_KEY, 'PAYROLL_ENCRYPTION_KEY') : undefined,
@@ -134,7 +137,8 @@ export function loadEnv(): AppEnv {
     brevoApiUrl: process.env.BREVO_API_URL || 'https://api.brevo.com',
     emailSenderAddress: process.env.EMAIL_SENDER_ADDRESS || undefined,
     emailSenderName: process.env.EMAIL_SENDER_NAME || 'Jobely',
-    contactEmail: contactEmail(),
+    contactEmail: emailAddress('CONTACT_EMAIL'),
+    alertEmail: emailAddress('ALERT_EMAIL'),
     corsOrigins: (process.env.CORS_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
   };
 }

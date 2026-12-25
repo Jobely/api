@@ -15,7 +15,7 @@ export class LeaveCreditService implements OnApplicationBootstrap, OnModuleDestr
   constructor(@Inject(APP_ENV) private readonly env: AppEnv, private readonly db: DbService) {}
 
   onApplicationBootstrap(): void {
-    if (this.env.nodeEnv === 'test') return; // les tests appellent run() eux-mêmes
+    if (!this.env.automaticTasks) return;
     this.timer = setInterval(() => void this.tick(), EVERY_MS);
     void this.tick();
   }

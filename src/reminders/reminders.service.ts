@@ -24,7 +24,7 @@ export class RemindersService implements OnApplicationBootstrap, OnModuleDestroy
   ) {}
 
   onApplicationBootstrap(): void {
-    if (this.env.nodeEnv === 'test') return; // les tests appellent run() eux-mêmes
+    if (!this.env.automaticTasks) return;
     if (!this.email.configured) {
       this.logger.warn('Rappels d\'abonnement désactivés : Brevo n\'est pas configuré.');
       return;

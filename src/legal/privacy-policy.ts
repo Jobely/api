@@ -3,7 +3,7 @@
  * BROUILLON de développement : à faire relire par un juriste avant l'ouverture au public (voir README).
  * Tout changement de fond exige une nouvelle version : les invités déclarent avoir lu cette version précise.
  */
-export const PRIVACY_POLICY_VERSION = '2026-12-25-brouillon-2';
+export const PRIVACY_POLICY_VERSION = '2026-12-25-brouillon-3';
 const LAST_UPDATED = '2026-12-25';
 
 interface Section { title: string; body: string }
@@ -23,7 +23,7 @@ const fr: Content = {
     { title: 'Quels prestataires interviennent ?', body:
       '• Railway héberge le service et sa base de données.\n• FedaPay encaisse l\'abonnement de l\'entreprise. Jobely lui transmet le montant, le nom de la formule et une référence, sans donnée sur les collaborateurs.\n• Brevo envoie les e-mails de Jobely : invitations, codes de vérification, alertes de sécurité et rappels d\'abonnement. Il reçoit votre prénom, votre adresse et le contenu du message.\n• Firebase (Google) fait parvenir les notifications sur votre téléphone, et Apple sur iPhone. Ils reçoivent un texte général, sans nom, montant ni motif.\n\nLeurs serveurs peuvent se trouver hors de votre pays.' },
     { title: 'Combien de temps sont-elles conservées ?', body:
-      'Une fiche archivée est conservée, sans accès pour l\'ancien collaborateur. La fin d\'un abonnement ne supprime aucune donnée. L\'historique de vos connexions est effacé après 12 mois.\n\nLes autres durées de conservation seront fixées avant l\'ouverture du service au public.' },
+      'Une fiche archivée est conservée, sans accès pour l\'ancien collaborateur. La fin d\'un abonnement ne supprime aucune donnée. L\'historique de vos connexions est effacé après 12 mois.\n\nDes copies de sécurité chiffrées permettent de rétablir le service après un incident. Une donnée effacée peut y rester environ six mois, sans être utilisée.\n\nLes autres durées de conservation seront fixées avant l\'ouverture du service au public.' },
     { title: 'Comment sont-elles protégées ?', body:
       'Les données de chaque entreprise sont isolées dans la base. Les accès sont contrôlés par le serveur et les opérations sensibles sont inscrites dans un journal. Un compte est bloqué temporairement après plusieurs mots de passe erronés.' },
     { title: 'Quels sont vos droits ?', body:
@@ -47,7 +47,7 @@ const en: Content = {
     { title: 'Which providers are involved?', body:
       '• Railway hosts the service and its database.\n• FedaPay collects the company\'s subscription payments. Jobely sends it the amount, the plan name and a reference, with no employee data.\n• Brevo sends Jobely\'s e-mails: invitations, verification codes, security alerts and subscription reminders. It receives your first name, your address and the message.\n• Firebase (Google) delivers notifications to your phone, with Apple on iPhone. They receive a general text, with no name, amount or reason.\n\nTheir servers may be located outside your country.' },
     { title: 'How long is it kept?', body:
-      'An archived record is kept, and the former employee loses access. The end of a subscription deletes no data. Your sign-in history is deleted after 12 months.\n\nOther retention periods will be set before the service opens to the public.' },
+      'An archived record is kept, and the former employee loses access. The end of a subscription deletes no data. Your sign-in history is deleted after 12 months.\n\nEncrypted backup copies make it possible to restore the service after an incident. Deleted data may remain in them for about six months, without being used.\n\nOther retention periods will be set before the service opens to the public.' },
     { title: 'How is it protected?', body:
       'Each company\'s data is isolated in the database. Access is controlled by the server and sensitive operations are logged. An account is temporarily locked after several wrong passwords.' },
     { title: 'What are your rights?', body:

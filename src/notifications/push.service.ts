@@ -24,7 +24,7 @@ export class PushService implements OnApplicationBootstrap, OnModuleDestroy {
   constructor(@Inject(APP_ENV) private readonly env: AppEnv, private readonly db: DbService, private readonly sender: PushSender) {}
 
   onApplicationBootstrap(): void {
-    if (this.env.nodeEnv === 'test') return; // les tests appellent run() eux-mêmes
+    if (!this.env.automaticTasks) return;
     if (!this.sender.configured) {
       this.logger.warn('Notifications sur le téléphone désactivées : Firebase n\'est pas configuré.');
       return;

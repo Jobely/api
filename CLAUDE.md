@@ -82,7 +82,7 @@ Offres (24/12/2026), identiques pour tous les pays : Basique 15 €/10, Startup 
 pour le moment. Mentions de facture : à confirmer.
 `billing.paid_period` est la seule source de vérité du payé ; seule `billing.settle_invoice` y écrit, uniquement via
 `billing.record_payment` (rôle `jobly_billing`), après relecture du paiement chez le prestataire. `DbService.withAdmin` est réservé à
-`src/admin`, `DbService.withBilling` à `src/payments`, `DbService.withScheduler` à `src/reminders`, au crédit des congés, aux rappels, à l'envoi et à l'effacement des notifications. `PAYMENT_PROVIDER=test` est refusé en production.
+`src/admin`, `DbService.withBilling` à `src/payments`, `DbService.withScheduler` à `src/reminders`, au crédit des congés, aux rappels, à l'envoi et à l'effacement des notifications, à la surveillance des sauvegardes. `PAYMENT_PROVIDER=test` est refusé en production.
 FedaPay : XOF et mobile money uniquement (clients en euros non encaissables pour l'instant), frais à la charge de Jobely, pas de prélèvement automatique, clé `sk_live` exigée en
 production et `sk_sandbox` ailleurs.
 Politique de confidentialité servie et versionnée par l'API (brouillon à valider par un juriste) : l'invité doit cocher « J'ai lu ». L'écran web de l'espace admin viendra dans un projet séparé.
@@ -147,11 +147,15 @@ La connexion est sans état : `POST /auth/login` est renvoyée complétée (`cod
 `withContext` refuse par défaut un compte protégé sans code, ou une protection exigée et non activée ; `allowWithoutMfa` (`OWN_ACCOUNT`) reste réservé au compte de la personne. `ACCOUNT_ENCRYPTION_KEY` : secret, à conserver hors de Railway.
 Une nouvelle action d'audit s'ajoute à `CATEGORIES` (`src/audit/audit-journal.service.ts`) si son premier mot est nouveau, et à `audit_labels.dart` dans l'application.
 
-**Renouvellement de session** (branche `feature/sessions`, partie de `feature/securite`), lot 1 du plan « sessions et sauvegardes » (fait) ; restent 2. sauvegarde indépendante chiffrée et restauration,
-3. activation sur Railway avec l'utilisateur. Un jeton déjà renouvelé n'est accepté que si la session donnée n'a jamais servi, ou dans les 30 secondes ; sinon l'appareil est déconnecté. Règle dans `platform.consume_refresh` seulement ;
+**Renouvellement de session** (branche `feature/sessions`, partie de `feature/securite`), lot 1 du plan « sessions et sauvegardes » (fait). Un jeton déjà renouvelé n'est accepté que si la session donnée n'a jamais servi, ou dans les 30 secondes ; sinon l'appareil est déconnecté. Règle dans `platform.consume_refresh` seulement ;
 fermer des sessions exige d'abord `lockAccount` (`src/auth/close-sessions.ts`).
-Sauvegardes, décisions : copie chaque nuit hors de Railway chez un hébergeur européen S3, chiffrée à deux clés (clé de lecture hors ligne), 30 quotidiennes et 6 mensuelles, 24 h de perte au plus, retour en 2 h visé,
+
+**Sauvegardes** (branche `feature/sauvegardes`, partie de `feature/sessions`), lot 2 (fait, essayé en local) ; reste le lot 3, reporté par l'utilisateur : activation sur Railway avec lui.
+Stockage choisi : **Backblaze B2**, région EU Central (Amsterdam, fixée à la création du compte).
+Décisions : copie chaque nuit hors de Railway (Backblaze B2, Europe), chiffrée à deux clés (clé de lecture hors ligne), 30 quotidiennes et 6 mensuelles, 24 h de perte au plus, retour en 2 h visé,
 alerte par e-mail, rôle PostgreSQL dédié ; formule Pro et retour à un instant précis avant le premier vrai client.
+Tout est dans `backup/` (image séparée), `scripts/check-restore.js` et `src/backups` (alerte si une copie manque). `jobly_backup` contourne la RLS : jamais utilisé par l'API. Nouvelle donnée chiffrée par l'API : l'ajouter à `check-restore.js` ;
+nouvelle demande ou session à annuler après un retour en arrière : `backup/after-restore.sql`. Nouvelle tâche automatique : respecter `env.automaticTasks`. Vérifier avec `backup/test.sh`.
 
 ## À faire ensuite (ordre convenu)
 1. ~~Valider le déploiement Railway et relier `Jobely/api`~~ : fait.
@@ -162,8 +166,7 @@ alerte par e-mail, rôle PostgreSQL dédié ; formule Pro et retour à un instan
    `rate_limited`, `email_unavailable`, `session_revoked`, `validation_error`… à mapper sur `AppFailureType`).
 
 ## Dette connue avant la production
-Sauvegardes Railway et plan de
-restauration, politique de confidentialité validée et déclaration IPDCP. Ne jamais commiter de secrets ; en production, variables Railway uniquement.
+Activation des sauvegardes en production, politique de confidentialité validée et déclaration IPDCP. Ne jamais commiter de secrets ; en production, variables Railway uniquement.
 
 ## Méthode
 Travailler par étapes, présenter un court plan avant chaque intervention importante, vérifier l'existant avant de

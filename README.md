@@ -79,6 +79,44 @@ PostgreSQL **18** partout : Railway, développement local et CI. Un ancien volum
 
 `MIGRATION_DATABASE_URL` (propriétaire) est retirée de l'environnement du processus API par le `CMD` du `Dockerfile` ; seul le pré-déploiement l'utilise. Ne pas définir de *Custom Start Command* sur Railway : elle contournerait ce retrait. La variable reste définie sur le service Railway ; l'isolation complète demanderait un service de migration séparé.
 
+## Sauvegardes
+Chaque nuit, une copie complète de la base est **chiffrée puis envoyée hors de Railway** (dossier `backup/`). Prête et essayée en local ; l'activation en production reste à faire (étapes ci-dessous).
+- **Deux clés** (outil `age`) : le service ne possède que la clé publique, il ne peut pas relire ses propres copies. La clé secrète reste hors ligne, chez vous. **Perdue, toutes les copies sont inutilisables.**
+- **Contenu** : toute la base et les rôles, sans mot de passe de rôle. Rien n'est écrit en clair sur le disque du service.
+- **Conservation** : `quotidien/` 30 jours, `mensuel/` 6 mois (première copie réussie du mois). L'effacement est fait par le stockage, pas par le service, dont la clé d'accès ne doit pas pouvoir effacer.
+- **Alertes** à `ALERT_EMAIL` : le service signale son échec et l'étape ; l'API signale l'absence de copie depuis 26 heures (`src/backups`), une fois par jour.
+- **Rôle `jobly_backup`** (migration 043) : lit toutes les entreprises, donc contourne la RLS, et n'écrit que `platform.record_backup`. L'API ne peut pas le prendre.
+- **Perte possible** : jusqu'à 24 h de saisies. Le retour à un instant précis de Railway la réduira à quelques minutes ; à activer avant le premier vrai client.
+
+**Clés de chiffrement** : `PAYROLL_ENCRYPTION_KEY`, `ACCOUNT_ENCRYPTION_KEY` et `ADMIN_ENCRYPTION_KEY` ne sont pas dans la base. Les garder en deux endroits sûrs, séparés des copies : sans elles, salaires et comptes protégés sont illisibles après une restauration.
+
+### Activer en production
+1. Créer la paire de clés sur votre ordinateur, sans jamais l'envoyer : `docker build -t jobely-backup -f backup/Dockerfile . && (umask 077; docker run --rm jobely-backup age-keygen > ~/jobely-sauvegarde.key)`. La clé publique `age1…` s'affiche ; garder le fichier en deux endroits sûrs, hors de Railway et du dépôt.
+2. Stockage compatible S3, région européenne, bucket **privé** : règles d'effacement par préfixe (`quotidien/` 30 jours, `mensuel/` 183 jours), verrou d'objet de 30 jours si proposé, et une clé d'accès limitée à ce bucket, **écriture et liste, sans effacement**.
+3. Service `api` : `BACKUP_DB_PASSWORD` (`openssl rand -hex 24`) et `ALERT_EMAIL`. Le pré-déploiement pose le mot de passe du rôle.
+4. Nouveau service Railway `backup` sur ce dépôt : `RAILWAY_DOCKERFILE_PATH=backup/Dockerfile`, tâche planifiée `0 2 * * *` (UTC), sans domaine, avec les variables `BACKUP_DATABASE_URL` (rôle `jobly_backup`, adresse privée), `BACKUP_PUBLIC_KEY`, `S3_ENDPOINT` (sans `/` final), `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `BREVO_API_KEY`, `EMAIL_SENDER_ADDRESS`, `ALERT_EMAIL`.
+5. Lancer une première copie, puis **la restaurer** dans une base vide séparée. Recommencer chaque trimestre et noter la durée.
+
+### Restaurer
+Toujours dans une base **vide** : `restore.sh` refuse les autres. La production n'est jamais touchée avant la bascule.
+```bash
+docker run --rm -v ~/jobely-sauvegarde.key:/cle:ro -v ~/Downloads:/copies:ro -e BACKUP_KEY_FILE=/cle \
+  -e RESTORE_DATABASE_URL='postgresql://postgres:…@hôte:port/base' jobely-backup restore.sh /copies/<copie>.sql.gz.age
+```
+1. Arrêter l'API si la base actuelle est abîmée, pour ne plus rien enregistrer.
+2. Restaurer. La copie est lue en entier avant d'écrire, puis écrite en une transaction : tout ou rien. Avec les variables `S3_*` d'une clé de lecture, `restore.sh dernier` la télécharge.
+3. Appliquer les migrations et reposer les mots de passe : `npm run migrate:prod` avec `MIGRATION_DATABASE_URL` vers la nouvelle base.
+4. **Contrôler** : `node scripts/check-restore.js` (`RESTORE_DATABASE_URL` et les trois clés de la production). Version, rôles, isolation, et lecture de toutes les rémunérations, doubles authentifications et comptes de l'équipe avec vos clés. Un seul ✗ : ne pas ouvrir.
+5. Démarrer l'API sur cette base avec **`AUTOMATIC_TASKS=off`** : aucun rappel ni notification ne part. Se connecter et vérifier.
+6. Reprendre ce qui manque depuis la copie (`check-restore.js` donne l'heure exacte) :
+   - **Paiements** : comparer avec le tableau de bord FedaPay. Paiement commencé avant la copie : l'application le fait relire. Paiement inconnu de la base : aucun outil ne le reprend encore ; le rembourser chez FedaPay et refaire l'abonnement avec le client.
+   - **Départs et droits retirés** : prévenir chaque entreprise, elles doivent les refaire. Le journal de cette période est perdu.
+   - **Clôtures, paies validées, versements** : à vérifier par chaque entreprise.
+7. Basculer `DATABASE_URL` et `MIGRATION_DATABASE_URL`, retirer `AUTOMATIC_TASKS`. Un rappel d'abonnement déjà envoyé peut repartir une fois.
+
+Toutes les sessions, codes et notifications en attente sont annulés par la restauration : chacun se reconnecte.
+**Essai automatique** : `backup/test.sh` (aussi dans la CI) sauvegarde, provoque les pannes prévues, restaure et contrôle. Mesuré le 25/12/2026 sur un ordinateur : 455 Mo restaurés en 6 s. En production, compter surtout le téléchargement et les vérifications.
+
 ## Permissions et abonnement
 - `@RequirePermission('employees.create')` protège une route : jeton, abonnement, permission (`iam.can`) et module de la formule. Tout refus de permission est journalisé dans `audit.audit_log` (`access.denied`).
 - Le garde vérifie la **possession**, pas la cible : un employé possède `employees.view` pour lui-même seulement. Les services filtrent donc chaque ligne avec `iam.can(membership, permission, employee)`.
@@ -501,6 +539,6 @@ curl -X POST $URL/auth/register-company -H 'content-type: application/json' -d '
 
 ## Décisions et limites connues
 - **Ajouts au schéma v0.1** : migration 013 (fonctions `find_session_by_refresh_hash`, `revoke_session_family`, nécessaires au refresh car la RLS de `device_session` exige l'utilisateur) ; migration 014 (rôle `jobly_api`).
-- **À faire avant la production** : sauvegardes Railway et plan de restauration.
+- **À faire avant la production** : activer les sauvegardes (stockage, service Railway, première restauration réelle) et le retour à un instant précis.
 - NestJS est fixé en v11 et Kysely en 0.28 (versions CommonJS compatibles Jest) ; TypeScript en 6.x (exigé par le CLI Nest).
 - Le port/hôte écoute sur `0.0.0.0`, `trust proxy` activé (proxy Railway).
