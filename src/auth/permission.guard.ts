@@ -14,6 +14,9 @@ export type PermissionCode =
   | 'employees.create'
   | 'employees.update'
   | 'employees.archive'
+  | 'attendance.view'
+  | 'attendance.submit'
+  | 'attendance.review'
   | 'subscriptions.view'
   | 'subscriptions.manage';
 
@@ -21,7 +24,7 @@ const PERMISSION_KEY = 'jobely:permission';
 interface PermissionOptions { allowInactiveSubscription?: boolean }
 
 /**
- * Vérifie en base que l'appartenance POSSÈDE la permission et que la formule inclut le module.
+ * Vérifie en base que l'appartenance POSSÈDE la permission (ou l'une de celles données) et que la formule inclut le module.
  * Ne vérifie pas la CIBLE : un simple employé possède « employees.view » pour lui-même seulement.
  * Le service doit donc filtrer par iam.can(membership, permission, employee).
  */
@@ -30,7 +33,7 @@ export class PermissionGuard implements CanActivate {
   constructor(private readonly reflector: Reflector, private readonly db: DbService) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const { permission, opts } = this.reflector.get<{ permission: PermissionCode; opts: PermissionOptions }>(PERMISSION_KEY, context.getHandler());
+    const { permissions, opts } = this.reflector.get<{ permissions: PermissionCode[]; opts: PermissionOptions }>(PERMISSION_KEY, context.getHandler());
     const req = context.switchToHttp().getRequest();
     const ctx: RequestContext = req.auth;
 
@@ -40,12 +43,12 @@ export class PermissionGuard implements CanActivate {
         select iam.can(${ctx.membershipId}, p.code) as allowed,
                p.entitlement_key is null
                  or billing.entitlement(${ctx.companyId}, p.entitlement_key) = 'true'::jsonb as module_ok
-        from iam.permission p where p.code = ${permission}`.execute(trx);
+        from iam.permission p where p.code in (${sql.join(permissions)}) order by 1 desc, 2 desc limit 1`.execute(trx);
       const reason = !rows[0]?.allowed ? 'permission_denied' : !rows[0].module_ok ? 'module_not_included' : null;
       if (reason) {
         await writeAudit(trx, ctx, {
           action: 'access.denied', outcome: 'denied', ip: req.ip, userAgent: req.headers['user-agent'],
-          details: { permission, reason, method: req.method, route: req.route?.path ?? null },
+          details: { permission: permissions.join(' | '), reason, method: req.method, route: req.route?.path ?? null },
         });
       }
       return reason;
@@ -61,5 +64,5 @@ export class PermissionGuard implements CanActivate {
  * Protège une route : jeton valide, abonnement actif, puis permission vérifiée côté serveur.
  * allowInactiveSubscription : réservé à la gestion de l'abonnement (src/subscription).
  */
-export const RequirePermission = (permission: PermissionCode, opts: PermissionOptions = {}) =>
-  applyDecorators(SetMetadata(PERMISSION_KEY, { permission, opts }), UseGuards(JwtAuthGuard, PermissionGuard), ApiBearerAuth());
+export const RequirePermission = (permission: PermissionCode | PermissionCode[], opts: PermissionOptions = {}) =>
+  applyDecorators(SetMetadata(PERMISSION_KEY, { permissions: [permission].flat(), opts }), UseGuards(JwtAuthGuard, PermissionGuard), ApiBearerAuth());

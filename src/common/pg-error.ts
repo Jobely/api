@@ -24,6 +24,8 @@ export function mapPgError(e: unknown): unknown {
     case 'JB020': return apiError.invitationInvalid();
     case 'JB021': return apiError.alreadyMember();
     case 'JB030': return apiError.conflict(e.message, SUBSCRIPTION_ERRORS[e.message] ?? 'Changement impossible.');
+    case 'JB040': return apiError.conflict('period_closed', 'Ce mois est clôturé.');
+    case 'JB041': return apiError.timeEntryNotEditable();
   }
   switch (e.constraint) {
     case 'employee_company_id_employee_number_key': return apiError.employeeNumberTaken();
@@ -35,6 +37,7 @@ export function mapPgError(e: unknown): unknown {
     case 'price_region_currency_fkey': return apiError.invalidField('currency', 'exists');
     case 'price_region_country_pkey': return apiError.conflict('country_in_other_region', 'Un pays de la liste appartient déjà à une autre région.');
     case 'settings_default_region_id_fkey': return apiError.invalidField('defaultRegionId', 'exists');
+    case 'time_entry_no_overlap': return apiError.conflict('time_entry_overlap', 'Des heures sont déjà déclarées sur cette plage.');
     case 'invitation_open_email': return apiError.emailUnavailable();
   }
   return e;

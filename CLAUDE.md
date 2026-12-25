@@ -87,11 +87,20 @@ FedaPay : XOF et mobile money uniquement (clients en euros non encaissables pour
 production et `sk_sandbox` ailleurs.
 Politique de confidentialité servie et versionnée par l'API (brouillon à valider par un juriste) : l'invité doit cocher « J'ai lu ». L'écran web de l'espace admin viendra dans un projet séparé.
 
+**Module heures** (branche `feature/pointage`, partie de `feature/abonnements`), plan validé en 3 lots : 1. déclarer (fait, relié à
+l'application) ; 2. valider, contester, demander une correction, nommer un responsable, écran de saisie pour un autre ; 3. clôture mensuelle.
+Décisions : saisie après coup, sans pointeuse ni géolocalisation ; 16 h max., 31 jours en arrière, nuit = fin le lendemain ; correction libre
+avant validation, puis réouverture par le responsable ; annulation = 0 h avec motif ; « correction » = erreur, « contestation » = désaccord ;
+valident le responsable direct, les RH et le propriétaire ; saisir puis valider les mêmes heures : propriétaire seulement, tracé dans l'audit ;
+clôture par le propriétaire ou les RH, refusée s'il reste des heures non validées. Hors module : heures supplémentaires, plannings, calcul de paie.
+La durée et l'historique ne s'écrivent que par l'ajout d'une ligne `worktime.time_entry_version` (déclencheur) ; la clôture devra prendre en
+exclusif le verrou de `worktime.guard_closed_period`. À trancher au lot 2 : qui valide les heures du propriétaire (la base interdit de valider les siennes).
+
 ## À faire ensuite (ordre convenu)
 1. ~~Valider le déploiement Railway et relier `Jobely/api`~~ : fait.
 2. ~~Module **employés**~~ : fait, à fusionner avec les abonnements (sinon une entreprise bloquée ne peut pas s'abonner).
-3. **Abonnements/paiements** (4 lots faits ; prestataire définitif à choisir), puis pointage (heures), puis congés, puis paie.
-4. App Flutter (branche `feature/api` de `Jobely/mobile`) : inscription, connexion, abonnement, paiement et invitations reliés ;
+3. **Abonnements/paiements** (4 lots faits ; prestataire définitif à choisir), puis heures (lot 1 fait), puis congés, puis paie.
+4. App Flutter (branche `feature/api` de `Jobely/mobile`) : inscription, connexion, abonnement, paiement, invitations et déclaration des heures reliés ;
    chaque nouveau module d'API est à y relier (codes d'erreur stables : `invalid_credentials`,
    `rate_limited`, `email_unavailable`, `session_revoked`, `validation_error`… à mapper sur `AppFailureType`).
 

@@ -139,6 +139,17 @@ E-mails envoyés par `src/reminders` à chaque membre actif ayant `subscriptions
 
 Brevo : l'expéditeur doit être validé, et le blocage des adresses IP inconnues désactivé (*Security → Authorized IPs*), car l'adresse sortante de Railway peut changer.
 
+## Heures
+Plan validé en 3 lots : 1. déclarer (fait) ; 2. valider et nommer un responsable ; 3. clôturer le mois.
+- **Saisie** : jour, début, fin, pause, après coup. Heures locales du fuseau de l'établissement, sinon de l'entreprise. Une fin avant le début est celle du lendemain ; la déclaration reste rattachée au jour de début. Durée calculée par le serveur, changements d'heure compris.
+- **Limites** : 16 h par déclaration, 31 jours en arrière (une correction peut garder un jour plus ancien), jamais dans le futur, jamais deux déclarations sur la même plage (409 `time_entry_overlap`, garanti par la base même en cas d'envois simultanés).
+- **Corriger** : libre tant que les heures ne sont pas confirmées (409 `time_entry_not_editable` ensuite). `version` est la version affichée ; dépassée : 409 `time_entry_changed`. Répondre à une contestation ou à une demande de correction exige `reason`.
+- **Annuler** : la déclaration passe à 0 h avec un motif et libère sa plage. Rien n'est supprimé.
+- **Pour un autre** (`employeeId`) : exige `attendance.review` sur ce collaborateur (responsable direct, RH, propriétaire) et `reason` ; nom et motif restent visibles, l'opération est auditée. Fiche archivée : refus, la réintégrer d'abord.
+- **Mois clôturé** : ni ajout, ni modification, ni déplacement (409 `period_closed`).
+- **Garanti par la base** (migration 024) : l'API ajoute une version (`worktime.time_entry_version`) ; un déclencheur en déduit durée, plage, état et journal. `jobly_api` ne peut ni supprimer une déclaration, ni réécrire une durée, ni créer ou fermer une période.
+- Non couvert, à cadrer avec la paie : heures supplémentaires, plannings.
+
 ## Paiement
 - **Page hébergée par le prestataire** : ni l'application ni l'API ne voient un numéro de carte. `POST /subscription/invoices/:id/pay` renvoie l'adresse à ouvrir dans le navigateur ; un double clic ou une reprise rendent la même page.
 - **Activation** : un webhook signé, ou `POST …/refresh` au retour dans l'application, déclenche une **relecture du paiement chez le prestataire**. Seul cet état relu, au montant et dans la devise exacts, règle la facture. Rejeux et appels simultanés sont sans effet.
@@ -211,6 +222,11 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 | POST | `/invitations/preview` | Public : entreprise, prénom, `accountExists`, `passwordPending`, magasins, pour un jeton |
 | POST | `/invitations/confirm` | Public (page web) : accepte sans ouvrir de session → mot de passe provisoire, ou `password` actuel exigé si le compte existe |
 | POST | `/invitations/accept` | Public : accepte (`password`, `privacyPolicyVersion` lue) et ouvre la session |
+| GET | `/time-entries` | Heures d'un collaborateur (`from`, `to`, 62 jours max., `employeeId` facultatif) → `{ declaredMinutes, items }` (`attendance.view`) |
+| GET | `/time-entries/:id` | Déclaration et historique complet |
+| POST | `/time-entries` | Déclare (`date`, `start`, `end`, `breakMinutes`, `activity`, `comment`) ; `employeeId` et `reason` pour un autre |
+| PUT | `/time-entries/:id` | Corrige : nouvelle version (`version` affichée exigée) |
+| POST | `/time-entries/:id/cancel` | Ramène à 0 h (`version`, `reason`) |
 | GET | `/subscription` | État, formule, date payée, renouvellement attendu (`renewalDue`), changement prévu, usage, demande en attente (`subscriptions.view`) |
 | GET | `/subscription/plans` | Formules publiques et prix de la région ; `prices` vide : sur demande |
 | POST | `/subscription/quote` | Devis sans engagement (`planId` + `interval`, ou vide pour le renouvellement) ; `subscriptions.manage` |
