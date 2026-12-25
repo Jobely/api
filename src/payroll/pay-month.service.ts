@@ -6,13 +6,14 @@ import type { PermissionCode } from '../auth/permission.guard';
 import { assertRecentPassword } from '../auth/recent-password';
 import { apiError } from '../common/api-error';
 import { fromMinor, toMinor } from '../common/money';
-import { mapPgError } from '../common/pg-error';
 import { DbService, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
 import type { AddPayExtraDto, PayrollSettingsDto, SeenPayDto, SetPayLineDto } from './dto/pay-month.dto';
 import { BLOCKING, contributionsOf, monthEnd, monthStart, PayAlert, PayInput, PayLine } from './pay-engine';
 import { inputContext, PaySources, PersonPay, sheetContext, totalContext } from './pay-sources';
+import { Payout, PaymentStatus, PayoutMethod, PayoutStore, settle } from './payouts';
 import { PayrollCrypto } from './payroll-crypto';
+import { Company, Meta, minorOf, money, PayrollScope } from './payroll-scope';
 import { loadPayrollSettings, PayrollSettings, SETTING_KEYS } from './payroll-settings';
 
 /** Lignes ajoutées à la main : au-delà, c'est une erreur ou un abus. */
@@ -37,6 +38,19 @@ export interface PayItem {
   /** Rien n'empêche de la valider ; false aussi si ce n'est pas à cette personne de le faire. */
   canValidate: boolean;
   isOwn: boolean;
+  /** Paie validée : où en est son versement ; null avant validation. */
+  payment: PaymentView | null;
+  /** Il reste quelque chose à verser, et cette personne peut le noter. */
+  canPay: boolean;
+}
+export interface PaymentView { status: PaymentStatus; paid: string; remaining: string }
+export interface OwnPayoutView { paidOn: string; amount: string; method: PayoutMethod; reference: string | null }
+export interface PayoutView extends OwnPayoutView {
+  id: string;
+  by: string | null;
+  at: Date;
+  cancelled: { reason: string; by: string | null; at: Date } | null;
+  canCancel: boolean;
 }
 export interface PayMonth {
   month: string;
@@ -44,6 +58,9 @@ export interface PayMonth {
   warnings: ('month_not_ended' | 'hours_not_closed')[]; // conseils, sans blocage
   fourEyes: boolean;
   total: string; // paies calculées, validées ou non
+  /** Paies validées : versé, et reste à verser. */
+  paid: string;
+  remaining: string;
   items: PayItem[];
   /** Cotisations à reverser par l'entreprise. id null : régularisations de mois validés. */
   contributions: ContributionTotal[];
@@ -64,28 +81,29 @@ export interface PaySheet extends PayItem {
   preparedAt: Date | null;
   validatedBy: string | null;
   validatedAt: Date | null;
+  /** Du plus ancien au plus récent, annulés compris. */
+  payouts: PayoutView[];
 }
-export interface OwnPay { month: string; currency: string; total: string; validatedAt: Date | null; lines: OwnPayLine[] }
+export interface OwnPay { month: string; currency: string; total: string; validatedAt: Date | null; payment: PaymentView | null; payouts: OwnPayoutView[]; lines: OwnPayLine[] }
 type OwnPayLine = Pick<PayLineView, 'key' | 'kind' | 'type' | 'label' | 'amount' | 'rate' | 'minutes' | 'quantity' | 'days' | 'ofDays' | 'percent' | 'base' | 'month'>;
-
-interface Meta { ip?: string; userAgent?: string }
-interface Company { currency: string; digits: number; currentMonth: string }
 
 @Injectable()
 export class PayMonthService {
-  constructor(private readonly db: DbService, private readonly crypto: PayrollCrypto, private readonly sources: PaySources) {}
+  constructor(
+    private readonly db: DbService, private readonly crypto: PayrollCrypto, private readonly sources: PaySources, private readonly scope: PayrollScope, private readonly payouts: PayoutStore,
+  ) {}
 
   // ------------------------------------------------------------------ préparer
   /** Montants compris : chaque consultation est journalisée. */
   month(ctx: RequestContext, month: string, meta: Meta): Promise<PayMonth> {
-    return this.run(ctx, 'payroll.estimate.view', month, meta, async (trx, company) => {
+    return this.scope.run(ctx, 'payroll.estimate.view', month, async (trx, company) => {
       await writeAudit(trx, ctx, { action: 'payroll.month.view', resourceType: 'pay_period', ...meta, details: { month } });
       return this.monthView(trx, ctx, month, company);
     });
   }
 
   sheet(ctx: RequestContext, month: string, employeeId: string, meta: Meta): Promise<PaySheet> {
-    return this.run(ctx, 'payroll.estimate.view', month, meta, async (trx, company) => {
+    return this.scope.run(ctx, 'payroll.estimate.view', month, async (trx, company) => {
       const sheet = await this.sheetView(trx, ctx, month, employeeId, company);
       await writeAudit(trx, ctx, { action: 'payroll.sheet.view', resourceType: 'employee', resourceId: employeeId, ...meta, details: { month } });
       return sheet;
@@ -102,7 +120,7 @@ export class PayMonthService {
       const given = (['amount', 'quantity', 'minutes'] as const).filter((f) => dto[f] !== undefined);
       if (given.length !== 1 || given[0] !== wanted) throw apiError.invalidField(given.find((f) => f !== wanted) ?? String(wanted), 'expectedField');
       const input: PayInput = {
-        ...(dto.amount !== undefined ? { amount: this.minor(dto.amount, company) } : {}),
+        ...(dto.amount !== undefined ? { amount: minorOf(dto.amount, company) } : {}),
         ...(dto.quantity !== undefined ? { quantity: toMinor(dto.quantity, 2)! } : {}),
         ...(dto.minutes !== undefined ? { minutes: dto.minutes } : {}),
         ...(dto.reason ? { reason: dto.reason } : {}),
@@ -123,7 +141,7 @@ export class PayMonthService {
 
   addExtra(ctx: RequestContext, month: string, employeeId: string, dto: AddPayExtraDto, meta: Meta): Promise<PaySheet> {
     return this.edit(ctx, month, employeeId, meta, async (company, pay) => {
-      const amount = this.minor(dto.amount, company);
+      const amount = minorOf(dto.amount, company);
       if (amount === 0) throw apiError.invalidField('amount', 'min');
       if (pay.lines.filter((l) => l.key.startsWith('extra-')).length >= MAX_EXTRAS) throw apiError.conflict('too_many_lines', 'Trop de lignes ajoutées ce mois-ci.');
       return { key: `extra-${randomUUID()}`, input: { kind: dto.kind, label: dto.label, amount } };
@@ -163,7 +181,7 @@ export class PayMonthService {
 
   async updateSettings(ctx: RequestContext, dto: PayrollSettingsDto, meta: Meta): Promise<PayrollSettings> {
     return this.db.withContext(ctx, async (trx) => {
-      await this.assertCompanyWide(trx, ctx, 'payroll.validate');
+      await this.scope.assertCompanyWide(trx, ctx, 'payroll.validate');
       const { rows: [actor] } = await sql<{ owner: boolean }>`select iam.is_owner(${ctx.membershipId}) as owner`.execute(trx);
       // Celui que la double validation contrôle ne peut pas la désactiver.
       if (dto.fourEyes !== undefined && !actor.owner) throw apiError.permissionDenied();
@@ -182,22 +200,23 @@ export class PayMonthService {
 
   // ------------------------------------------------------------------ sa propre paie
   /** Ses paies validées, les plus récentes d'abord ; l'estimation du mois en cours seulement si l'entreprise l'autorise. */
-  own(ctx: RequestContext, meta: Meta): Promise<{ items: Omit<OwnPay, 'lines'>[]; estimate: OwnPay | null }> {
-    return this.ownRun(ctx, async (trx, employeeId, company) => {
+  own(ctx: RequestContext, meta: Meta): Promise<{ items: Omit<OwnPay, 'lines' | 'payouts'>[]; estimate: OwnPay | null }> {
+    return this.scope.ownRun(ctx, async (trx, employeeId, company) => {
       const { rows } = await this.db.asPayroll(trx, () => sql<{ month: string; data: Buffer; keyId: string; currency: string; validatedAt: Date }>`
         select to_char(lower(p.period), 'YYYY-MM') as month, o.amount_enc as data, o.key_id as "keyId", o.currency, o.validated_at as "validatedAt"
         from payroll.payment_obligation o join payroll.pay_period p on p.id = o.pay_period_id
         where o.employee_id = ${employeeId} and o.validation_status = 'validated' order by p.period desc`.execute(trx));
-      const items = rows.map((r) => ({
-        month: r.month, currency: r.currency, validatedAt: r.validatedAt,
-        total: money(this.crypto.decrypt<{ total: number }>(r.data, r.keyId, totalContext(ctx, r.month, employeeId)).total, company)!,
-      }));
+      const payouts = await this.payouts.load(trx, ctx, null, employeeId);
+      const items = rows.map((r) => {
+        const { total } = this.crypto.decrypt<{ total: number }>(r.data, r.keyId, totalContext(ctx, r.month, employeeId));
+        return { month: r.month, currency: r.currency, validatedAt: r.validatedAt, total: money(total, company)!, payment: paymentView(total, payouts.filter((p) => p.month === r.month), company) };
+      });
       const settings = await loadPayrollSettings(trx);
       let estimate: OwnPay | null = null;
       if (settings.employeeSeesEstimate && !items.some((i) => i.month === company.currentMonth)) {
         const [pay] = await this.sources.load(trx, ctx, company.currentMonth, settings, employeeId);
         const incomplete = pay?.lines.some((l) => l.amount === null) ?? true;
-        if (pay && !pay.empty && !incomplete) estimate = this.ownView(company.currentMonth, pay, company);
+        if (pay && !pay.empty && !incomplete) estimate = this.ownView(company.currentMonth, pay, [], company);
       }
       await writeAudit(trx, ctx, { action: 'payroll.own.view', resourceType: 'employee', resourceId: employeeId, ...meta });
       return { items, estimate };
@@ -205,58 +224,21 @@ export class PayMonthService {
   }
 
   ownMonth(ctx: RequestContext, month: string, meta: Meta): Promise<OwnPay> {
-    return this.ownRun(ctx, async (trx, employeeId, company) => {
+    return this.scope.ownRun(ctx, async (trx, employeeId, company) => {
       const [pay] = await this.sources.load(trx, ctx, month, await loadPayrollSettings(trx), employeeId);
       if (pay?.stored?.status !== 'validated') throw apiError.resourceNotFound();
       await writeAudit(trx, ctx, { action: 'payroll.own.view', resourceType: 'employee', resourceId: employeeId, ...meta, details: { month } });
-      return this.ownView(month, pay, company);
+      return this.ownView(month, pay, await this.payouts.load(trx, ctx, month, employeeId), company);
     });
   }
 
   // ------------------------------------------------------------------ interne
-  /** Le garde vérifie la possession du droit ; ici, qu'il vaut pour toute l'entreprise, et que le mois existe déjà. */
-  private async run<T>(ctx: RequestContext, permission: PermissionCode, month: string, meta: Meta, action: (trx: Trx, company: Company) => Promise<T>): Promise<T> {
-    return this.db.withContext(ctx, async (trx) => {
-      await this.assertCompanyWide(trx, ctx, permission);
-      const company = await this.company(trx, ctx);
-      if (month > company.currentMonth) throw apiError.invalidField('month', 'notFuture');
-      return action(trx, company);
-    }).catch((e) => { throw mapPgError(e); });
-  }
-
-  private async assertCompanyWide(trx: Trx, ctx: RequestContext, permission: PermissionCode): Promise<void> {
-    const { rows } = await sql<{ allowed: boolean }>`select iam.can_company(${ctx.membershipId}, ${permission}) as allowed`.execute(trx);
-    if (!rows[0].allowed) throw apiError.permissionDenied();
-  }
-
-  private async ownRun<T>(ctx: RequestContext, action: (trx: Trx, employeeId: string, company: Company) => Promise<T>): Promise<T> {
-    return this.db.withContext(ctx, async (trx) => {
-      const { rows } = await sql<{ id: string }>`select id from hr.employee where membership_id = ${ctx.membershipId}`.execute(trx);
-      if (!rows[0]) throw apiError.employeeNotFound();
-      return action(trx, rows[0].id, await this.company(trx, ctx));
-    });
-  }
-
-  private async company(trx: Trx, ctx: RequestContext): Promise<Company> {
-    const { rows } = await sql<Company>`
-      select c.default_currency as currency, coalesce(k.minor_digits, 2)::integer as digits,
-             to_char(now() at time zone app.safe_timezone(c.default_timezone), 'YYYY-MM') as "currentMonth"
-      from platform.company c left join billing.currency k on k.code = c.default_currency where c.id = ${ctx.companyId}`.execute(trx);
-    return rows[0];
-  }
-
-  private minor(amount: string, { digits }: Company): number {
-    const minor = toMinor(amount, digits);
-    if (minor === null) throw apiError.invalidField('amount', 'currencyDecimals');
-    return minor;
-  }
-
   /** Une saisie du mois : sous verrou, sur une paie non validée, avec son effet recalculé en retour. */
   private edit(
     ctx: RequestContext, month: string, employeeId: string, meta: Meta,
     decideInput: (company: Company, pay: PersonPay, held: ReadonlySet<string>) => Promise<{ key: string; input: PayInput | null }>,
   ): Promise<PaySheet> {
-    return this.run(ctx, 'compensation.configure', month, meta, async (trx, company) => {
+    return this.scope.run(ctx, 'compensation.configure', month, async (trx, company) => {
       const periodId = await this.period(trx, ctx, month);
       const pay = await this.one(trx, ctx, month, employeeId);
       if (pay.stored?.status === 'validated') throw apiError.payValidated();
@@ -279,7 +261,7 @@ export class PayMonthService {
     ctx: RequestContext, permission: PermissionCode, month: string, seen: SeenPayDto[], meta: Meta,
     action: (trx: Trx, company: Company, settings: PayrollSettings, pays: PersonPay[], periodId: string) => Promise<void>,
   ): Promise<PayMonth> {
-    return this.run(ctx, permission, month, meta, async (trx, company) => {
+    return this.scope.run(ctx, permission, month, async (trx, company) => {
       const periodId = await this.period(trx, ctx, month);
       const settings = await loadPayrollSettings(trx);
       const all = await this.sources.load(trx, ctx, month, settings);
@@ -312,7 +294,7 @@ export class PayMonthService {
     const { data: detail, keyId } = this.crypto.encrypt({ lines: pay.lines, total: pay.total, basis: pay.basis }, sheetContext(ctx, month, employeeId));
     const { data: total } = this.crypto.encrypt({ total: pay.total }, totalContext(ctx, month, employeeId));
     const by = validated ? ctx.membershipId : null;
-    const status = sql`(select id from payroll.payment_status_definition where company_id = ${ctx.companyId} and code = ${validated ? 'pending' : 'not_due'})`;
+    const status = sql`(select id from payroll.payment_status_definition where company_id = ${ctx.companyId} and code = ${validated ? settle(pay.total, []).status : 'not_due'})`;
     const decision = sql`status_definition_id = ${status}, validation_status = ${validated ? 'validated' : 'draft'},
       validated_by_membership_id = ${by}, validated_at = ${validated ? sql`now()` : null}`;
     await this.db.asPayroll(trx, async () => {
@@ -342,50 +324,58 @@ export class PayMonthService {
     return pay.stored && this.sources.version(pay.stored.lines, pay.stored.total);
   }
 
-  private async actor(trx: Trx, ctx: RequestContext) {
-    const { rows } = await sql<{ owner: boolean; validate: boolean; configure: boolean }>`
+  private async actor(trx: Trx, ctx: RequestContext): Promise<Actor> {
+    const { rows } = await sql<Actor>`
       select iam.is_owner(${ctx.membershipId}) as owner, iam.can_company(${ctx.membershipId}, 'payroll.validate') as validate,
-             iam.can_company(${ctx.membershipId}, 'compensation.configure') as configure`.execute(trx);
+             iam.can_company(${ctx.membershipId}, 'compensation.configure') as configure,
+             iam.can_company(${ctx.membershipId}, 'payments.track.update') as track`.execute(trx);
     return rows[0];
   }
 
-  private item(ctx: RequestContext, pay: PersonPay, settings: PayrollSettings, actor: { owner: boolean; validate: boolean }, company: Company): PayItem {
+  private item(ctx: RequestContext, pay: PersonPay, settings: PayrollSettings, actor: Actor, payouts: readonly Payout[], company: Company): PayItem {
     const status: PayStatus = pay.stored?.status ?? 'open';
     const outdated = status === 'prepared' && this.storedVersion(pay) !== pay.version;
     const isOwn = pay.person.membershipId === ctx.membershipId;
     const ready = !settings.fourEyes || (status === 'prepared' && !outdated && pay.stored!.preparedByMembershipId !== ctx.membershipId);
     const { id, firstName, lastName } = pay.person;
+    const payment = status === 'validated' ? settle(pay.total, payouts) : null;
     return {
       employee: { id, firstName, lastName }, status, outdated, total: money(pay.total, company)!, alerts: pay.alerts, version: pay.version, isOwn,
       canValidate: actor.validate && status !== 'validated' && !pay.empty && !isBlocked(pay) && (!isOwn || actor.owner) && ready,
+      payment: payment && paymentView(pay.total, payouts, company), canPay: payment !== null && payment.remaining > 0 && mayTrack(actor, isOwn),
     };
   }
 
-  private async monthView(trx: Trx, ctx: RequestContext, month: string, company: Company): Promise<PayMonth> {
+  async monthView(trx: Trx, ctx: RequestContext, month: string, company: Company): Promise<PayMonth> {
     const settings = await loadPayrollSettings(trx);
     const pays = await this.sources.load(trx, ctx, month, settings);
     const actor = await this.actor(trx, ctx);
     const { rows: [state] } = await sql<{ closed: boolean }>`
       select exists (select 1 from worktime.time_period p where p.status = 'closed' and p.period @> ${monthStart(month)}::date) as closed`.execute(trx);
     const shown = pays.filter((p) => !p.empty);
+    const payouts = await this.payouts.load(trx, ctx, month);
+    const of = (p: PersonPay) => payouts.filter((x) => x.employeeId === p.person.id);
+    const settled = shown.filter((p) => p.stored?.status === 'validated').map((p) => settle(p.total, of(p)));
     const warnings: PayMonth['warnings'] = [];
     if (month === company.currentMonth) warnings.push('month_not_ended');
     else if (!state.closed && shown.some((p) => p.hasHourly)) warnings.push('hours_not_closed');
     return {
       month, currency: company.currency, warnings, fourEyes: settings.fourEyes,
       total: money(shown.reduce((sum, p) => sum + p.total, 0), company)!,
-      items: shown.map((p) => this.item(ctx, p, settings, actor, company)),
+      paid: money(settled.reduce((sum, x) => sum + x.paid, 0), company)!, remaining: money(settled.reduce((sum, x) => sum + x.remaining, 0), company)!,
+      items: shown.map((p) => this.item(ctx, p, settings, actor, of(p), company)),
       contributions: contributionTotals(shown.flatMap((p) => p.lines), company),
       others: pays.filter((p) => p.empty).map(({ person: { id, firstName, lastName } }) => ({ id, firstName, lastName })),
     };
   }
 
-  private async sheetView(trx: Trx, ctx: RequestContext, month: string, employeeId: string, company: Company): Promise<PaySheet> {
+  async sheetView(trx: Trx, ctx: RequestContext, month: string, employeeId: string, company: Company): Promise<PaySheet> {
     const settings = await loadPayrollSettings(trx);
     const [pay] = await this.sources.load(trx, ctx, month, settings, employeeId);
     if (!pay) throw apiError.employeeNotFound();
     const actor = await this.actor(trx, ctx);
-    const item = this.item(ctx, pay, settings, actor, company);
+    const payouts = await this.payouts.load(trx, ctx, month, employeeId);
+    const item = this.item(ctx, pay, settings, actor, payouts, company);
     return {
       ...item, month, currency: company.currency,
       canEdit: actor.configure && item.status !== 'validated' && (!item.isOwn || actor.owner),
@@ -394,13 +384,18 @@ export class PayMonthService {
       gap: pay.gap.amount === 0 ? null : money(pay.gap.amount, company),
       preparedBy: pay.stored?.preparedBy ?? null, preparedAt: pay.stored?.preparedAt ?? null,
       validatedBy: pay.stored?.validatedBy ?? null, validatedAt: pay.stored?.validatedAt ?? null,
+      payouts: payouts.map((p) => ({
+        id: p.id, ...ownPayout(p, company), by: p.by, at: p.at, cancelled: p.cancelled, canCancel: p.cancelled === null && mayTrack(actor, item.isOwn),
+      })),
     };
   }
 
   /** Ni motif interne, ni valeur proposée, ni alerte, ni part de l'entreprise. */
-  private ownView(month: string, pay: PersonPay, company: Company): OwnPay {
+  ownView(month: string, pay: PersonPay, payouts: readonly Payout[], company: Company): OwnPay {
     return {
       month, currency: company.currency, total: money(pay.total, company)!, validatedAt: pay.stored?.validatedAt ?? null,
+      payment: pay.stored?.status === 'validated' ? paymentView(pay.total, payouts, company) : null,
+      payouts: payouts.filter((p) => !p.cancelled).map((p) => ownPayout(p, company)),
       lines: pay.lines.filter((l) => l.amount !== 0 && l.kind !== 'employer_contribution').map((l) => {
         const { key, kind, type, label, amount, rate, minutes, quantity, days, ofDays, percent, base, month: of } = lineView(l, company);
         // Une ligne remplacée ne se retrouve pas à partir de ses données : seul le montant est montré.
@@ -408,6 +403,15 @@ export class PayMonthService {
       }),
     };
   }
+}
+
+interface Actor { owner: boolean; validate: boolean; configure: boolean; track: boolean }
+/** Nul ne note le versement de sa propre paie, sauf le propriétaire. */
+const mayTrack = (actor: Actor, isOwn: boolean) => actor.track && (!isOwn || actor.owner);
+const ownPayout = (p: Payout, company: Company): OwnPayoutView => ({ paidOn: p.paidOn, amount: money(p.amount, company)!, method: p.method, reference: p.reference });
+function paymentView(total: number, payouts: readonly Payout[], company: Company): PaymentView {
+  const { status, paid, remaining } = settle(total, payouts);
+  return { status, paid: money(paid, company)!, remaining: money(remaining, company)! };
 }
 
 const isBlocked = (pay: PersonPay) => pay.alerts.some((a) => BLOCKING.includes(a.code));
@@ -432,11 +436,6 @@ function editableField(l: PayLine): PayLineView['editable'] {
   if (l.kind === 'adjustment') return 'dismiss';
   if (l.type === 'hourly') return 'minutes';
   return l.type === 'daily' || l.type === 'per_mission' ? 'quantity' : 'amount';
-}
-
-function money(minor: number | null | undefined, { digits }: Company): string | null {
-  if (minor === null || minor === undefined) return null;
-  return minor < 0 ? `-${fromMinor(-minor, digits)}` : fromMinor(minor, digits);
 }
 
 function lineView(l: PayLine, company: Company): PayLineView {

@@ -32,6 +32,8 @@ export type PermissionCode =
   | 'payroll.estimate.view'
   | 'payroll.validate'
   | 'payroll.own.view'
+  | 'payroll.export'
+  | 'payments.track.update'
   | 'subscriptions.view'
   | 'subscriptions.manage';
 

@@ -220,7 +220,6 @@ Jobely propose, l'entreprise décide : toute ligne calculée peut être remplac�
 - **Collaborateur** (`payroll.own.view`) : ses paies validées ; une estimation du mois en cours seulement si l'entreprise l'active.
 - **Routes** : `GET/PATCH /payroll/settings`, `GET /payroll/mine[/:month]`, `GET /payroll/months/:month`, `GET …/employees/:id`, `PUT|DELETE …/lines/:key`, `POST|DELETE …/extras[/:id]`, `POST …/prepare`, `POST …/validate`.
 - Codes : `pay_validated`, `pay_changed`, `pay_incomplete`, `pay_not_prepared`, `second_person_required`, `too_many_lines` (409), `own_compensation_forbidden` (403).
-- **Pas encore** : versements et documents.
 
 ### Cotisations
 **Jobely ne fournit ni ne conseille aucun taux** : l'entreprise crée les siennes, en nombre libre (100 en cours au plus, garde-fou technique).
@@ -231,6 +230,19 @@ Jobely propose, l'entreprise décide : toute ligne calculée peut être remplac�
 - **Accès** : lire = `payroll.estimate.view` ; écrire = `payroll.validate` (finance, propriétaire) et mot de passe confirmé. Nul ne s'exclut lui-même, sauf le propriétaire (contrôlé aussi en base).
 - **Saisies contrôlées deux fois** (API puis contraintes SQL) : nom de 60 caractères sans balise, guillemet ni début de formule ; pourcentage entre 0 et 100, 3 décimales au plus ; montants dans les décimales de la devise. Toutes les requêtes sont paramétrées.
 - **Routes** : `GET|POST /payroll/contributions`, `POST …/:id/changes`, `POST …/:id/end`. Codes : `contribution_name_taken`, `contribution_ended`, `too_many_lines` (409).
+
+### Versements et documents
+Jobely n'envoie pas d'argent : l'entreprise note ce qu'elle a déjà versé. Rien n'oblige à le faire.
+- **Un versement** (`payroll.payout`, chiffré, ajout seul) : date (du premier jour du mois de paie à aujourd'hui), montant, moyen, référence facultative. Il porte sur une paie validée et ne dépasse pas le reste à verser ; un surplus se note comme avance sur la paie du mois suivant. L'état (à payer, en partie, payée) en est déduit.
+- **Plusieurs paies en une fois** : tout ou rien. `remaining` renvoie le reste affiché : s'il a changé, refus (`payment_changed`), pour ne pas noter deux fois le même versement.
+- **Erreur** : annulation avec motif (interne, chiffré), jamais de suppression. Le versement ne compte plus ; la personne ne le voit plus.
+- **Droit** : `payments.track.update` (paie, finance, propriétaire). Nul pour sa propre paie, sauf le propriétaire (contrôlé aussi en base).
+- **Récapitulatif PDF** d'une paie validée (`payroll.export`, ou `payroll.own.view` pour la sienne) : généré à la demande, jamais conservé, avec les lignes de « Ma paie », donc sans la part de l'entreprise. Il porte la mention qu'il ne remplace pas un bulletin de paie lorsque la loi en exige un ; modèle à valider par un comptable.
+- **Export comptable** (`payroll.export` et mot de passe confirmé) : CSV des paies validées, une ligne par élément (`content=pays`) ou par versement (`content=payouts`), en français (`;` et virgule décimale) ou en anglais. Les textes commençant par une formule sont neutralisés.
+- Chaque versement, annulation, PDF et export est journalisé, sans montant.
+- **Routes** : `POST …/months/:month/payouts`, `POST …/employees/:id/payouts/:id/cancel`, `GET …/employees/:id/recap`, `GET /payroll/mine/:month/recap`, `GET …/months/:month/export`. Codes : `pay_not_validated`, `payment_changed`, `payout_cancelled`, `nothing_to_export` (409).
+- `pdfkit` reste en 0.20 : la 0.21 dépend de modules ESM que Jest ne charge pas. Police Inter (licence OFL) dans `src/payroll/fonts`.
+- **Non couvert** : versement des cotisations aux caisses, déclarations, bulletin de paie légal.
 
 ## Paiement
 - **Page hébergée par le prestataire** : ni l'application ni l'API ne voient un numéro de carte. `POST /subscription/invoices/:id/pay` renvoie l'adresse à ouvrir dans le navigateur ; un double clic ou une reprise rendent la même page.
@@ -345,6 +357,10 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 | POST | `/payroll/compensations/:employeeId/:id/changes`, `/end` | Nouveau montant à une date ; arrêt ou annulation |
 | GET | `/payroll/contributions` | Cotisations de l'entreprise : règles actuelles, à venir, passées (`payroll.estimate.view`) |
 | POST | `/payroll/contributions`, `/:id/changes`, `/:id/end` | Crée, change à partir d'un mois, arrête (`payroll.validate`, mot de passe confirmé) |
+| POST | `/payroll/months/:month/payouts` | Note des versements déjà faits (`payments.track.update`) |
+| POST | `/payroll/months/:month/employees/:employeeId/payouts/:id/cancel` | Annule un versement noté par erreur, avec motif |
+| GET | `/payroll/months/:month/employees/:employeeId/recap`, `/payroll/mine/:month/recap` | Récapitulatif PDF d'une paie validée |
+| GET | `/payroll/months/:month/export` | CSV pour le comptable (`payroll.export`, mot de passe confirmé) |
 | GET | `/subscription` | État, formule, date payée, renouvellement attendu (`renewalDue`), changement prévu, usage, demande en attente (`subscriptions.view`) |
 | GET | `/subscription/plans` | Formules publiques et prix de la région ; `prices` vide : sur demande |
 | POST | `/subscription/quote` | Devis sans engagement (`planId` + `interval`, ou vide pour le renouvellement) ; `subscriptions.manage` |

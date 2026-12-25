@@ -41,6 +41,7 @@ export const apiError = {
   ownPay: () => new ForbiddenException({ code: 'own_compensation_forbidden', message: 'Votre rémunération doit être fixée par quelqu\'un d\'autre.' }),
   secondPersonRequired: () => new ConflictException({ code: 'second_person_required', message: 'Une autre personne doit valider cette paie.' }),
   payValidated: () => new ConflictException({ code: 'pay_validated', message: 'Cette paie est validée : elle ne change plus.' }),
+  payNotValidated: () => new ConflictException({ code: 'pay_not_validated', message: 'Cette paie doit d\'abord être validée.' }),
   resourceNotFound: () => new NotFoundException({ code: 'not_found', message: 'Élément introuvable.' }),
   conflict: (code: string, message: string) => new ConflictException({ code, message }),
   invalidField: (field: string, rule: string) => new BadRequestException({ code: 'validation_error', message: 'Données invalides.', fields: [{ field, rules: [rule] }] }),

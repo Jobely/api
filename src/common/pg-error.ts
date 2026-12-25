@@ -42,6 +42,7 @@ export function mapPgError(e: unknown): unknown {
     case 'JB061': return apiError.secondPersonRequired();
     case 'JB062': return apiError.payValidated();
     case 'JB066': return apiError.conflict('contribution_ended', 'Cette cotisation est arrêtée.');
+    case 'JB067': return apiError.payNotValidated();
     case 'JB065': return apiError.permissionDenied();
     case 'JB051': return apiError.conflict('own_balance_forbidden', 'Votre solde doit être corrigé par quelqu\'un d\'autre.');
   }

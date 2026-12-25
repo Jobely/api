@@ -240,7 +240,7 @@ describe('Paie, lot 2 : préparer et valider le mois (e2e)', () => {
       expect((await t.get('/payroll/mine', staff)).body).toEqual({ items: [], estimate: null });
       expect((await t.get(`/payroll/mine/${month}`, staff)).status).toBe(404);
       await validate();
-      expect((await t.get('/payroll/mine', staff)).body.items).toEqual([{ month, currency: 'XOF', total: '140000', validatedAt: expect.any(String) }]);
+      expect((await t.get('/payroll/mine', staff)).body.items).toEqual([{ month, currency: 'XOF', total: '140000', validatedAt: expect.any(String), payment: { status: 'pending', paid: '0', remaining: '140000' } }]);
       const own = (await t.get(`/payroll/mine/${month}`, staff)).body;
       expect(own.lines).toEqual([{ key: `comp-${id}`, kind: 'compensation', type: 'monthly_salary', amount: '140000' }]);
       expect(JSON.stringify(own)).not.toContain('Note interne');
