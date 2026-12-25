@@ -49,7 +49,7 @@ export class InvitationsController {
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  confirm(@Body() dto: ConfirmInvitationDto) {
-    return this.invitations.confirm(dto);
+  confirm(@Body() dto: ConfirmInvitationDto, @Ip() ip: string, @Headers('user-agent') userAgent?: string) {
+    return this.invitations.confirm(dto, { ip, userAgent });
   }
 }

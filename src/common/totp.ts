@@ -32,5 +32,5 @@ export function matchTotp(secret: Buffer, code: string, now = Date.now()): numbe
   return found;
 }
 
-export const otpauthUri = (secret: Buffer, email: string) =>
-  `otpauth://totp/${encodeURIComponent(`Jobely Admin:${email}`)}?secret=${base32(secret)}&issuer=${encodeURIComponent('Jobely Admin')}`;
+export const otpauthUri = (secret: Buffer, email: string, issuer = 'Jobely Admin') =>
+  `otpauth://totp/${encodeURIComponent(`${issuer}:${email}`)}?secret=${base32(secret)}&issuer=${encodeURIComponent(issuer)}`;

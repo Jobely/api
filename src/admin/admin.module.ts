@@ -1,8 +1,14 @@
 import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
+import { AdminAccountsService } from './admin-accounts.service';
 import { AdminAuthService } from './admin-auth.service';
 import { AdminCatalogService } from './admin-catalog.service';
-import { AdminAuthController, AdminCatalogController } from './admin.controller';
+import { AdminAccountsController, AdminAuthController, AdminCatalogController } from './admin.controller';
 import { AdminGuard } from './admin.guard';
 
-@Module({ controllers: [AdminAuthController, AdminCatalogController], providers: [AdminAuthService, AdminCatalogService, AdminGuard] })
+@Module({
+  imports: [AuthModule],
+  controllers: [AdminAuthController, AdminAccountsController, AdminCatalogController],
+  providers: [AdminAuthService, AdminAccountsService, AdminCatalogService, AdminGuard],
+})
 export class AdminModule {}

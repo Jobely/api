@@ -29,6 +29,7 @@ export type PermissionCode =
   | 'organization.manage'
   | 'company.settings.manage'
   | 'roles.assign'
+  | 'audit.view'
   | 'compensation.configure'
   | 'payroll.estimate.view'
   | 'payroll.validate'

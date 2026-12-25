@@ -38,6 +38,7 @@ Une ligne par valeur : `NOM=valeur`, sans espace autour de `=`, sans guillemets,
 | `CONTACT_EMAIL` | conseillé | Adresse affichée dans « Contacter l'équipe Jobely » |
 | `PUBLIC_API_URL` | avec `test` | `http://10.0.2.2:3000` (émulateur Android) |
 | `PAYROLL_ENCRYPTION_KEY` | avec la paie | `openssl rand -base64 32` : chiffre les salaires. **À conserver aussi hors du serveur** : perdue ou changée, les montants enregistrés sont illisibles. Absente : 503 `payroll_not_configured` |
+| `ACCOUNT_ENCRYPTION_KEY` | avec la double authentification | `openssl rand -base64 32` : chiffre les secrets de la double authentification. **À conserver aussi hors du serveur** : perdue ou changée, aucun compte protégé ne peut plus se connecter avant d'être réinitialisé. Absente : 503 `mfa_not_configured` |
 | `ADMIN_ENCRYPTION_KEY` | facultatif | `openssl rand -base64 32` : active l'espace admin |
 | `BREVO_API_KEY`, `EMAIL_SENDER_ADDRESS` | facultatif | Compte Brevo : invitations par e-mail (sinon, lien à partager) et rappels d'abonnement |
 | `INVITATION_URL` | conseillé | `http://<adresse Wi-Fi de l'ordinateur>:3000/invitation/` (adresse : `ipconfig getifaddr en0`) : s'ouvre sur tout appareil du même Wi-Fi. Elle change avec le réseau : la corriger, relancer `up`, puis inviter de nouveau |
@@ -156,6 +157,22 @@ Trois étapes : `POST /auth/password-reset` (adresse → code à 6 chiffres par 
 - **Ancienne adresse prévenue** (migration 039) : seulement si elle était vérifiée, sinon elle peut être celle d'un inconnu. L'e-mail ne cite pas la nouvelle adresse et donne le contact de Jobely (`CONTACT_EMAIL`). S'il ne part pas, l'échec est journalisé et le changement reste fait. Les sessions ouvertes sont conservées : le mot de passe n'a pas changé et vient d'être confirmé.
 - **Limites, tenues par la base** (migration 038) : code valable 15 minutes, 5 essais ; 5 envois par heure et 10 par jour, par personne et par adresse visée. Un envoi refusé par le prestataire ne compte pas (502 `email_send_failed`).
 
+## Double authentification
+Facultative au départ : après le mot de passe, un code affiché par une application d'authentification (TOTP, 6 chiffres) est demandé **à chaque nouvelle connexion**, jamais au renouvellement d'une session. Ni SMS ni code par e-mail comme second facteur.
+- **Activer** : `POST /me/mfa/setup` (mot de passe confirmé) donne la clé et l'adresse `otpauth://`, `…/confirm` vérifie un premier code dans l'heure. Les autres sessions sont fermées et **10 codes de secours** à usage unique sont montrés une seule fois ; la base n'en garde que l'empreinte. Désactiver ou renouveler ces codes : mot de passe **et** code.
+- **Connexion sans état** : `POST /auth/login` répond `mfa_required`, puis `company_selection_required` (plusieurs entreprises) ; l'application renvoie la même demande complétée de `code`, puis de `companyId`. Aucun jeton n'existe avant la dernière étape. Le code est consommé à l'ouverture de la session ; il ne sert pas deux fois. Codes et mots de passe refusés partagent le même verrouillage (5 échecs).
+- **Aucun contournement** : ni « mot de passe oublié » ni le changement d'adresse ne la retirent ; une session ouverte sans code est refusée si le compte est protégé ; accepter une invitation avec un compte protégé exige aussi le code (403 `mfa_code_required`). Clé `ACCOUNT_ENCRYPTION_KEY` absente ou changée : refus (503), jamais de passage libre.
+- **Règle de l'entreprise** (`GET`, `PUT /security`, propriétaire seulement) : `off` (conseillée), `sensitive` (propriétaire, paie, finance) ou `all`. Chacun est prévenu et a **7 jours** ; ensuite 403 `mfa_setup_required` partout, sauf sur son propre compte. Le propriétaire doit d'abord protéger le sien (409 `mfa_enable_first`).
+- **Téléphone et codes perdus** : le propriétaire réinitialise un collaborateur (`POST /security/employees/:id/mfa-reset`), pas les RH. Personne rattachée à plusieurs entreprises, ou propriétaire lui-même : **l'équipe Jobely vérifie l'identité**, puis `POST /admin/accounts/mfa-reset` (motif obligatoire). La personne est prévenue par e-mail, et chaque entreprise en garde la trace.
+- Pour la paie, seul le mot de passe est redemandé (décision du 25/12/2026).
+- Tout est écrit par `src/auth/mfa.service.ts` et les fonctions de la migration 040. `withContext` applique ces règles par défaut ; `allowWithoutMfa` (dans `OWN_ACCOUNT`) est réservé au compte de la personne.
+
+## Appareils, connexions et journal
+- **Mes appareils** (`GET /me/devices`) : appareils connectés et 30 dernières tentatives (réussies, mot de passe ou code refusé). Déconnecter un appareil, ou tous les autres, a un effet immédiat.
+- **Alerte** dans l'application à chaque nouvelle connexion, sauf la toute première. Elle ne peut pas être coupée.
+- **Connexions gardées 12 mois** dans `platform.login_event` (migration 041), à part de l'audit : heure, modèle d'appareil, adresse IP. Chacun ne voit que les siennes ; son entreprise n'y a pas accès. Durée à confirmer par le juriste. L'effacement se fait avec celui des notifications.
+- **Journal** (`GET /audit`, droit `audit.view` sur toute l'entreprise) : qui, quoi, quand, pour qui. Le détail enregistré n'est jamais renvoyé, donc aucun montant. Rubriques : `access`, `roles`, `payroll`, `hours`, `leave`, `team`, `subscription`. Une nouvelle action s'ajoute aussi aux libellés de l'application (`audit_labels.dart`) ; sinon elle s'affiche « Autre opération ».
+
 ## Heures
 Plan validé en 3 lots : 1. déclarer (fait) ; 2. valider et nommer un responsable (fait) ; 3. clôturer le mois (fait).
 - **Saisie** : jour, début, fin, pause, après coup. Heures locales du fuseau de l'établissement, sinon de l'entreprise. Une fin avant le début est celle du lendemain ; la déclaration reste rattachée au jour de début. Durée calculée par le serveur, changements d'heure compris.
@@ -262,7 +279,7 @@ Jobely n'envoie pas d'argent : l'entreprise note ce qu'elle a déjà versé. Rie
 - Montants affichés : francs CFA, guinéen, rwandais et congolais, dirham marocain et dinars s'écrivent toujours après le montant (« 9,840 F CFA » en anglais aussi) ; pour les autres devises, la langue décide (« 15,00 € », « €15.00 »). Même règle dans `src/payroll/pay-labels.ts` et dans l'application (`lib/core/utils/formatters.dart`).
 
 ## Notifications
-Prévenir quelqu'un quand il doit agir ou quand une décision le concerne, jamais pour ses propres actions. Lot 1 : dans l'application ; lot 2 : sur le téléphone (Firebase) ; à venir : choix de chacun et rappels.
+Prévenir quelqu'un quand il doit agir ou quand une décision le concerne, jamais pour ses propres actions. Lot 1 : dans l'application ; lot 2 : sur le téléphone (Firebase) ; lot 3 : choix de chacun et rappels. S'y ajoutent les alertes de sécurité (`security.*`), impossibles à couper.
 
 | Qui | Quand |
 |---|---|
@@ -371,11 +388,17 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 | Méthode | Route | Rôle |
 |---|---|---|
 | POST | `/auth/register-company` | Crée entreprise + propriétaire + essai (durée et formule réglées dans l'espace admin) ; renvoie la session |
-| POST | `/auth/login` | Connexion (`companyId` si plusieurs entreprises) |
+| POST | `/auth/login` | Connexion ; `code` si le compte est protégé, `companyId` si plusieurs entreprises |
 | POST | `/auth/refresh` | Rotation du refresh token |
 | POST | `/auth/logout` | Révoque la session |
 | POST | `/auth/change-password` | Change le mot de passe (`currentPassword` sauf s'il est provisoire, `newPassword`) et ferme les autres sessions |
-| GET | `/me` | Profil, entreprise, employé, permissions |
+| GET | `/me` | Profil, entreprise, employé, permissions, état de la double authentification |
+| POST | `/me/mfa/setup`, `/me/mfa/confirm` | Active la double authentification : clé, puis premier code (`code`) → `recoveryCodes` |
+| POST | `/me/mfa/disable`, `/me/mfa/recovery-codes` | La retire ; renouvelle les codes de secours (`code`, mot de passe confirmé) |
+| GET, DELETE | `/me/devices`, `/me/devices/:id` | Appareils et connexions ; déconnecte tous les autres, ou un seul |
+| GET, PUT | `/security` | Règle de double authentification (`mfaRequired`) et état de chacun ; propriétaire |
+| POST | `/security/employees/:id/mfa-reset` | Réinitialise la protection d'un collaborateur ; propriétaire, mot de passe confirmé |
+| GET | `/audit` | Journal : `category`, `cursor`, `limit` (30, max. 100) → `{ items, nextCursor }` (`audit.view`) |
 | GET | `/employees` | Collaborateurs du périmètre : `search`, `status`, `limit` (25, max. 100), `cursor` → `{ items, nextCursor }` |
 | POST | `/employees` | Crée une fiche sans compte (`employees.create`) ; limite de la formule contrôlée en base |
 | GET | `/employees/:id` | Fiche ; hors périmètre : 404 `employee_not_found` (tentative auditée) |
@@ -454,6 +477,7 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 | PUT, DELETE | `/admin/plans/:id/prices`, `/admin/plans/:id/prices/:priceId` | Fixe ou retire un prix par région et période |
 | POST, PATCH | `/admin/regions`, `/admin/regions/:id` | Crée ou modifie une région |
 | PATCH | `/admin/settings` | Formule et durée d'essai, délai de grâce, région par défaut |
+| POST | `/admin/accounts/mfa-reset` | Réinitialise la double authentification d'un compte (`email`, `reason`), identité vérifiée |
 | GET | `/admin/payments/review` | Paiements reçus à traiter à la main |
 | POST | `/admin/payments/review/:id/close` | Marque un paiement comme traité |
 | GET | `/health` | Santé + base |
@@ -469,6 +493,6 @@ curl -X POST $URL/auth/register-company -H 'content-type: application/json' -d '
 
 ## Décisions et limites connues
 - **Ajouts au schéma v0.1** : migration 013 (fonctions `find_session_by_refresh_hash`, `revoke_session_family`, nécessaires au refresh car la RLS de `device_session` exige l'utilisateur) ; migration 014 (rôle `jobly_api`).
-- **À faire avant la production** : MFA (TOTP), événements de connexion dans `audit.audit_log`, double refresh simultané (un second appel concurrent est traité comme une réutilisation et révoque la session), sauvegardes Railway et plan de restauration.
+- **À faire avant la production** : double refresh simultané (un second appel concurrent est traité comme une réutilisation et révoque la session), sauvegardes Railway et plan de restauration.
 - NestJS est fixé en v11 et Kysely en 0.28 (versions CommonJS compatibles Jest) ; TypeScript en 6.x (exigé par le CLI Nest).
 - Le port/hôte écoute sur `0.0.0.0`, `trust proxy` activé (proxy Railway).

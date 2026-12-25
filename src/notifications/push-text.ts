@@ -34,6 +34,9 @@ const TEXTS: Record<NotificationKind, Record<PushLocale, string>> = {
   'reminder.hours_to_review': VALIDATE_HOURS,
   'reminder.leave_to_review': { fr: 'Des demandes d\'absence attendent votre réponse.', en: 'Absence requests are waiting for your answer.' },
   'reminder.month_to_close': { fr: 'Un mois est à clôturer.', en: 'A month is ready to be closed.' },
+  'security.new_login': { fr: 'Nouvelle connexion à votre compte. Si ce n\'est pas vous, ouvrez Jobely.', en: 'New sign-in to your account. If it wasn\'t you, open Jobely.' },
+  'security.mfa_required': { fr: 'Votre entreprise vous demande de mieux protéger votre compte.', en: 'Your company asks you to better protect your account.' },
+  'security.mfa_reset': { fr: 'La protection de votre compte a été réinitialisée.', en: 'Your account protection was reset.' },
   'team.invitation_accepted': { fr: 'Une invitation a été acceptée.', en: 'An invitation was accepted.' },
 };
 

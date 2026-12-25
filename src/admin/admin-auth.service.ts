@@ -4,11 +4,11 @@ import { createHash, randomBytes, randomUUID } from 'crypto';
 import { sql } from 'kysely';
 import { apiError } from '../common/api-error';
 import { open } from '../common/secret-box';
+import { matchTotp } from '../common/totp';
 import { APP_ENV } from '../config/config.module';
 import type { AppEnv } from '../config/env';
 import { DbService, Trx } from '../database/db.service';
 import type { AdminLoginDto } from './dto/admin.dto';
-import { matchTotp } from './totp';
 
 /** Identité d'un administrateur de la plateforme, sans lien avec un compte client. */
 export interface AdminContext { adminId: string; sessionId: string; ip?: string; userAgent?: string }

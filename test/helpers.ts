@@ -12,6 +12,7 @@ process.env.PAYMENT_PROVIDER ??= 'test';
 process.env.PUBLIC_API_URL ??= 'http://api.demo.test';
 process.env.INVITATION_URL ??= 'https://app.demo.test/invitation/';
 process.env.PLAY_STORE_URL ??= 'https://play.google.com/store/apps/details?id=test.jobely';
+process.env.ACCOUNT_ENCRYPTION_KEY ??= Buffer.alloc(32, 5).toString('base64');
 process.env.PAYROLL_ENCRYPTION_KEY ??= Buffer.alloc(32, 9).toString('base64');
 process.env.CONTACT_EMAIL ??= 'contact@demo.test';
 process.env.JWT_ACCESS_SECRET ??= 'e2e-secret-e2e-secret-e2e-secret-0123456789';
@@ -66,6 +67,7 @@ export async function createTestApp(controllers: Type[] = []) {
     get: (path: string, s: Session) => http.get(path).set('Authorization', `Bearer ${s.token}`),
 
     post: (path: string, s: Session, body: object = {}) => http.post(path).set('Authorization', `Bearer ${s.token}`).send(body),
+    put: (path: string, s: Session, body: object) => http.put(path).set('Authorization', `Bearer ${s.token}`).send(body),
     patch: (path: string, s: Session, body: object) => http.patch(path).set('Authorization', `Bearer ${s.token}`).send(body),
     del: (path: string, s: Session) => http.delete(path).set('Authorization', `Bearer ${s.token}`),
 

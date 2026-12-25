@@ -26,6 +26,7 @@ export interface DeviceSessionTable {
   device_label: string | null;
   user_agent: string | null;
   ip_address: string | null;
+  mfa_verified_at: Date | null;
   created_at: Generated<Ts>;
   expires_at: Date;
   revoked_at: Date | null;

@@ -138,17 +138,25 @@ Décisions : code à 6 chiffres par e-mail (15 min, 5 essais, usage unique) ; au
 sans e-mail vérifié, seul l'envoi d'invitations **par e-mail** est bloqué (partage du lien, paiement et tout le reste restent ouverts). Demandes écrites par les fonctions `platform.*_password_reset`, `request_email_code` et `confirm_email` seulement ; une nouvelle adresse ne remplace l'ancienne qu'une fois le code saisi ; l'ancienne, si elle était vérifiée, est prévenue sans que la nouvelle soit citée.
 Montants affichés : francs, dirham et dinars toujours après le montant, sinon la langue décide (`src/payroll/pay-labels.ts` et `lib/core/utils/formatters.dart`, à garder identiques).
 
+**Module sécurité** (branche `feature/securite`, partie de `feature/compte`), 3 lots faits d'un coup, reliés : 1. double authentification (TOTP) et choix de l'entreprise ; 2. règle de l'entreprise ;
+3. appareils, connexions et journal d'audit.
+Décisions : facultative au départ, conseillée ; le propriétaire peut l'exiger (accès sensibles ou tous, 7 jours pour l'activer) ; ni SMS ni e-mail comme second facteur ; code demandé à chaque nouvelle connexion seulement ;
+10 codes de secours ; seul le propriétaire réinitialise un collaborateur ; propriétaire ou personne dans plusieurs entreprises : l'équipe Jobely, identité vérifiée, depuis l'espace admin ; la paie ne redemande que le mot de passe ;
+connexions gardées 12 mois dans `platform.login_event` (durée à confirmer), visibles de la personne seule : l'audit ne reçoit que activations, désactivations et réinitialisations.
+La connexion est sans état : `POST /auth/login` est renvoyée complétée (`code`, puis `companyId`). Écritures par `src/auth/mfa.service.ts`, `src/auth/login-failures.ts` et les fonctions des migrations 040-041 seulement.
+`withContext` refuse par défaut un compte protégé sans code, ou une protection exigée et non activée ; `allowWithoutMfa` (`OWN_ACCOUNT`) reste réservé au compte de la personne. `ACCOUNT_ENCRYPTION_KEY` : secret, à conserver hors de Railway.
+Une nouvelle action d'audit s'ajoute à `CATEGORIES` (`src/audit/audit-journal.service.ts`) si son premier mot est nouveau, et à `audit_labels.dart` dans l'application.
+
 ## À faire ensuite (ordre convenu)
 1. ~~Valider le déploiement Railway et relier `Jobely/api`~~ : fait.
 2. ~~Module **employés**~~ : fait, à fusionner avec les abonnements (sinon une entreprise bloquée ne peut pas s'abonner).
-3. **Abonnements/paiements** (4 lots faits ; prestataire définitif à choisir), puis heures (3 lots faits), puis congés (3 lots faits), puis paie (4 lots faits), puis notifications (3 lots faits), puis compte (3 lots faits).
-4. App Flutter (branche `feature/api` de `Jobely/mobile`) : inscription, connexion, abonnement, paiement, invitations, heures (déclaration, contrôle, clôture), responsables, congés, responsabilités, rémunérations, paie du mois, cotisations, versements et documents, notifications, préférences et rappels, mot de passe oublié, vérification et changement de l'e-mail reliés ;
+3. **Abonnements/paiements** (4 lots faits ; prestataire définitif à choisir), puis heures (3 lots faits), puis congés (3 lots faits), puis paie (4 lots faits), puis notifications (3 lots faits), puis compte (3 lots faits), puis sécurité (3 lots faits).
+4. App Flutter (branche `feature/api` de `Jobely/mobile`) : inscription, connexion, abonnement, paiement, invitations, heures (déclaration, contrôle, clôture), responsables, congés, responsabilités, rémunérations, paie du mois, cotisations, versements et documents, notifications, préférences et rappels, mot de passe oublié, vérification et changement de l'e-mail, double authentification, appareils, journal d'audit reliés ;
    chaque nouveau module d'API est à y relier (codes d'erreur stables : `invalid_credentials`,
    `rate_limited`, `email_unavailable`, `session_revoked`, `validation_error`… à mapper sur `AppFailureType`).
 
 ## Dette connue avant la production
-MFA TOTP, événements de connexion dans `audit`,
-un double refresh simultané révoque la session (traité comme une réutilisation), sauvegardes Railway et plan de
+Un double refresh simultané révoque la session (traité comme une réutilisation), sauvegardes Railway et plan de
 restauration, politique de confidentialité validée et déclaration IPDCP. Ne jamais commiter de secrets ; en production, variables Railway uniquement.
 
 ## Méthode

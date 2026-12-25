@@ -8,6 +8,10 @@ import type { DB } from './types';
 import type { RequestContext } from './request-context';
 
 export type Trx = Transaction<DB>;
+export interface ContextOptions { allowInactiveSubscription?: boolean; allowTemporaryPassword?: boolean; allowWithoutMfa?: boolean }
+
+/** Sécurité de son propre compte : possible même sans abonnement ou après le délai fixé par l'entreprise. */
+export const OWN_ACCOUNT: ContextOptions = { allowInactiveSubscription: true, allowWithoutMfa: true };
 
 /**
  * Point d'accès UNIQUE à la base. Chaque transaction pose le contexte de requête
@@ -52,16 +56,19 @@ export class DbService implements OnModuleDestroy {
    * entreprise désactivée, et (par défaut) une entreprise sans essai ni abonnement en cours.
    * allowInactiveSubscription : réservé au profil, à la déconnexion et à la gestion de l'abonnement.
    * allowTemporaryPassword : réservé au profil, à la déconnexion et au changement de mot de passe.
+   * allowWithoutMfa : réservé au profil, à la déconnexion et à la sécurité de son propre compte (délai de l'entreprise dépassé).
+   * Un compte protégé n'accepte qu'une session ayant donné un code.
    */
   withContext<T>(
-    ctx: RequestContext, fn: (trx: Trx) => Promise<T>, opts: { allowInactiveSubscription?: boolean; allowTemporaryPassword?: boolean } = {},
+    ctx: RequestContext, fn: (trx: Trx) => Promise<T>, opts: ContextOptions = {},
   ): Promise<T> {
     return this.kysely.transaction().execute(async (trx) => {
       await sql`select set_config('app.current_user', ${ctx.userId}, true),
                        set_config('app.current_company', ${ctx.companyId}, true),
                        set_config('app.current_membership', ${ctx.membershipId}, true)`.execute(trx);
-      const { rows } = await sql<{ access: boolean; temporary: boolean }>`
-        select billing.has_active_access(c.id) as access, u.temporary_password_expires_at is not null as temporary
+      const { rows } = await sql<{ access: boolean; temporary: boolean; mfa: boolean; verified: boolean; overdue: boolean }>`
+        select billing.has_active_access(c.id) as access, u.temporary_password_expires_at is not null as temporary,
+               platform.mfa_active(u.id) as mfa, s.mfa_verified_at is not null as verified, coalesce(platform.mfa_deadline(m.id) <= now(), false) as overdue
         from platform.device_session s
         join platform.user_account u on u.id = s.user_id
         join platform.membership m on m.id = s.membership_id and m.company_id = s.company_id
@@ -70,8 +77,9 @@ export class DbService implements OnModuleDestroy {
           and s.company_id = ${ctx.companyId} and s.membership_id = ${ctx.membershipId}
           and s.revoked_at is null and s.expires_at > now()
           and m.status = 'active' and c.status = 'active'`.execute(trx);
-      if (!rows[0]) throw apiError.sessionRevoked();
+      if (!rows[0] || (rows[0].mfa && !rows[0].verified)) throw apiError.sessionRevoked();
       if (rows[0].temporary && !opts.allowTemporaryPassword) throw apiError.passwordChangeRequired();
+      if (rows[0].overdue && !rows[0].mfa && !opts.allowWithoutMfa) throw apiError.mfaSetupRequired();
       if (!rows[0].access && !opts.allowInactiveSubscription) throw apiError.subscriptionRestricted();
       return fn(trx);
     });

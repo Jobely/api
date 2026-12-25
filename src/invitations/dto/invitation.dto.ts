@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsEmail, IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { SECOND_FACTOR } from '../../auth/dto/auth.dto';
 
 export class InviteEmployeeDto {
   @ApiProperty({ enum: ['email', 'link'], description: 'email : envoi par Jobely ; link : lien renvoyé une seule fois, à partager soi-même.' })
@@ -21,6 +22,9 @@ export class AcceptInvitationDto extends PreviewInvitationDto {
 
   @ApiProperty({ description: 'Version de la politique de confidentialité que l\'invité déclare avoir lue (privacyPolicyVersion de l\'aperçu).' })
   @IsString() @MinLength(1) @MaxLength(40) privacyPolicyVersion: string;
+
+  @ApiPropertyOptional({ description: 'Compte existant protégé par la double authentification (sinon 403 mfa_code_required).' })
+  @IsOptional() @IsString() @Matches(SECOND_FACTOR) code?: string;
 }
 
 export class ConfirmInvitationDto extends PreviewInvitationDto {

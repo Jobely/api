@@ -18,6 +18,7 @@ export interface AppEnv {
   fedapay?: { secretKey: string; webhookSecret?: string; apiUrl: string };
   publicApiUrl?: string; // adresse de l'API vue du téléphone (page de paiement de test)
   adminEncryptionKey?: Buffer; // absente : l'espace admin est désactivé (503)
+  accountEncryptionKey?: Buffer; // double authentification ; absente : elle ne peut pas être activée, et un compte protégé ne peut pas se connecter (503)
   payrollEncryptionKey?: Buffer; // chiffre les rémunérations ; absente : la paie répond 503
   firebase?: { projectId: string; clientEmail: string; privateKey: KeyObject; messagingUrl: string; tokenUrl: string }; // absent : pas de notification sur le téléphone
   // Facultatifs : sans eux, l'invitation répond 503 au lieu de simuler un envoi.
@@ -122,6 +123,7 @@ export function loadEnv(): AppEnv {
     swaggerEnabled: (process.env.SWAGGER_ENABLED ?? (nodeEnv === 'production' ? 'false' : 'true')) === 'true',
     throttleDisabled: nodeEnv !== 'production' && process.env.THROTTLE_DISABLED === 'true',
     adminEncryptionKey: process.env.ADMIN_ENCRYPTION_KEY ? parseEncryptionKey(process.env.ADMIN_ENCRYPTION_KEY, 'ADMIN_ENCRYPTION_KEY') : undefined,
+    accountEncryptionKey: process.env.ACCOUNT_ENCRYPTION_KEY ? parseEncryptionKey(process.env.ACCOUNT_ENCRYPTION_KEY, 'ACCOUNT_ENCRYPTION_KEY') : undefined,
     payrollEncryptionKey: process.env.PAYROLL_ENCRYPTION_KEY ? parseEncryptionKey(process.env.PAYROLL_ENCRYPTION_KEY, 'PAYROLL_ENCRYPTION_KEY') : undefined,
     ...payment(nodeEnv),
     firebase: firebase(nodeEnv),

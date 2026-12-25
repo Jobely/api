@@ -6,6 +6,7 @@ import { EmailModule } from '../email/email.module';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
+import { MfaService } from './mfa.service';
 import { PasswordResetService } from './password-reset.service';
 import { JWT_AUDIENCE, JWT_ISSUER, TokenService } from './token.service';
 
@@ -21,7 +22,7 @@ import { JWT_AUDIENCE, JWT_ISSUER, TokenService } from './token.service';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, PasswordResetService, TokenService, JwtAuthGuard],
-  exports: [AuthService, TokenService, JwtAuthGuard],
+  providers: [AuthService, MfaService, PasswordResetService, TokenService, JwtAuthGuard],
+  exports: [AuthService, MfaService, TokenService, JwtAuthGuard],
 })
 export class AuthModule {}

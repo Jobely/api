@@ -16,6 +16,13 @@ export class AdminLoginDto {
   @ApiProperty({ example: '123456' }) @Matches(/^\d{6}$/) code: string;
 }
 
+export class ResetMfaDto {
+  @ApiProperty() @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
+  @IsEmail() @MaxLength(254) email: string;
+  @ApiProperty({ description: 'Comment l\'identité a été vérifiée ; gardé dans le journal.' })
+  @Transform(trim) @IsString() @MinLength(10) @MaxLength(300) reason: string;
+}
+
 export class CreatePlanDto {
   @ApiProperty({ example: 'business' }) @Matches(/^[a-z0-9_-]{2,40}$/) code: string;
   @ApiProperty() @Transform(trim) @IsString() @MinLength(1) @MaxLength(80) name: string;

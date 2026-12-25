@@ -3,7 +3,7 @@ import { createTestApp, Session, TestApp, uniq } from './helpers';
 import { spawn } from 'child_process';
 import { sql } from 'kysely';
 import { Client } from 'pg';
-import { currentStep, matchTotp, totpCode } from '../src/admin/totp';
+import { currentStep, matchTotp, totpCode } from '../src/common/totp';
 import { fromMinor, toMinor } from '../src/common/money';
 import { open, seal } from '../src/common/secret-box';
 import { loadEnv } from '../src/config/env';
@@ -346,5 +346,26 @@ describe('Espace admin', () => {
       expect((await call('patch', `/regions/${r.body.id}`, { countries: [] })).body.countries).toEqual([]);
       expect(result(await call('patch', `/regions/${r.body.id}`, { currency: 'USD' }))).toEqual([400, 'validation_error']);
     });
+  });
+
+  it('réinitialise la double authentification d\'un compte client, motif gardé, entreprise informée', async () => {
+    const s: Session = await t.registerCompany();
+    const address = (await t.get('/me', s)).body.user.email as string;
+    const reset = (over: object = {}, bearer = token) => call('post', '/accounts/mfa-reset', { email: address, reason: 'Identité vérifiée en appel vidéo', ...over }, bearer);
+    expect(result(await reset())).toEqual([404, 'not_found']); // pas de protection active
+    await t.post('/auth/confirm-password', s, { password: 'Motdepasse-Solide-2026' });
+    const key = fromBase32((await t.post('/me/mfa/setup', s)).body.secret);
+    await t.post('/me/mfa/confirm', s, { code: totpCode(key, currentStep()) });
+    expect((await reset({}, s.token)).status).toBe(401);
+    expect(result(await reset({ reason: 'ok' }))).toEqual([400, 'validation_error']);
+    t.mailer.sent = [];
+    expect((await reset()).status).toBe(204);
+    expect((await t.get('/me', s)).status).toBe(401);
+    expect(t.mailer.sent.map((m) => m.to.email)).toEqual([address]);
+    const { rows } = await owner.query("select company_id, action, details from audit.audit_log where action like '%mfa_reset' and (company_id = $1 or resource_id = $2) order by id", [s.ctx.companyId, s.ctx.userId]);
+    expect(rows).toEqual([
+      { company_id: s.ctx.companyId, action: 'account.mfa_reset', details: { by: 'support' } },
+      { company_id: null, action: 'admin.account.mfa_reset', details: { reason: 'Identité vérifiée en appel vidéo' } },
+    ]);
   });
 });

@@ -150,9 +150,11 @@ export class InvitationsService {
     const invitation = await this.find(dto.token);
     if (dto.privacyPolicyVersion !== PRIVACY_POLICY_VERSION) throw apiError.privacyPolicyChanged();
     let userId: string | null = null;
+    let secondFactor = false;
     let passwordHash: string | null = null;
     if (invitation.user_id) {
-      userId = await this.existingAccount(invitation, dto.password);
+      userId = await this.existingAccount(invitation, dto.password, meta);
+      secondFactor = await this.auth.assertSecondFactor(userId, dto.code, meta);
     } else {
       if (!isStrongPassword(dto.password)) throw apiError.invalidField('password', 'isStrongPassword');
       passwordHash = await argon2.hash(dto.password, { type: argon2.argon2id });
@@ -162,21 +164,21 @@ export class InvitationsService {
       select * from platform.accept_invitation(${this.tokens.hashRefreshToken(dto.token)}, ${userId}::uuid, ${passwordHash}::text, ${PRIVACY_POLICY_VERSION}::text)`
       .execute(this.db.kysely).catch((e) => { throw mapPgError(e); });
     const r = rows[0];
-    return this.auth.openSession(r.o_user_id, r.o_company_id, r.o_membership_id, r.o_company_name, meta);
+    return this.auth.openSession(r.o_user_id, r.o_company_id, r.o_membership_id, r.o_company_name, meta, secondFactor);
   }
 
   /**
    * Accepte depuis la page web, sans ouvrir de session. Nouveau compte : mot de passe provisoire, aléatoire
    * et propre à cette personne, à changer à la première connexion. Compte existant : son mot de passe actuel.
    */
-  async confirm(dto: ConfirmInvitationDto): Promise<ConfirmationResponse> {
+  async confirm(dto: ConfirmInvitationDto, meta: ClientMeta): Promise<ConfirmationResponse> {
     const invitation = await this.find(dto.token);
     if (dto.privacyPolicyVersion !== PRIVACY_POLICY_VERSION) throw apiError.privacyPolicyChanged();
     const tokenHash = this.tokens.hashRefreshToken(dto.token);
 
     if (invitation.user_id && !invitation.password_pending) {
       if (!dto.password) throw apiError.invalidField('password', 'isNotEmpty');
-      const userId = await this.existingAccount(invitation, dto.password);
+      const userId = await this.existingAccount(invitation, dto.password, meta);
       await sql`select 1 from platform.accept_invitation(${tokenHash}, ${userId}::uuid, null::text, ${PRIVACY_POLICY_VERSION}::text)`
         .execute(this.db.kysely).catch((e) => { throw mapPgError(e); });
       return { email: invitation.email, temporaryPassword: null, expiresAt: null };
@@ -195,9 +197,9 @@ export class InvitationsService {
    * Un compte encore protégé par un mot de passe provisoire ne peut rejoindre aucune autre entreprise :
    * celle qui l'a créé peut encore renouveler ce mot de passe.
    */
-  private async existingAccount(invitation: FoundInvitation, password: string): Promise<string> {
+  private async existingAccount(invitation: FoundInvitation, password: string, meta: ClientMeta): Promise<string> {
     if (invitation.password_pending) throw apiError.invitationInvalid();
-    const account = await this.auth.verifyCredentials(invitation.email, password);
+    const account = await this.auth.verifyCredentials(invitation.email, password, meta);
     if (account.temporaryPassword) throw apiError.passwordChangeRequired();
     return account.id;
   }

@@ -5,6 +5,9 @@ import { IsEmail, IsOptional, IsString, IsUUID, Matches, MaxLength, MinLength } 
 const trimLower = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toLowerCase() : value);
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
+/** Code de l'application d'authentification (6 chiffres) ou code de secours (« ABCDE-FGHIJ »). */
+export const SECOND_FACTOR = /^(\d{6}|[A-Za-z2-7]{5}[- ]?[A-Za-z2-7]{5})$/;
+
 /** Mêmes règles que RegisterCompanyDto, pour un mot de passe validé hors DTO. */
 export const isStrongPassword = (p: string) => p.length >= 12 && p.length <= 128 && /[A-Z]/.test(p) && /[0-9]/.test(p);
 
@@ -28,6 +31,8 @@ export class LoginDto {
   @ApiProperty() @IsString() @MinLength(1) @MaxLength(128) password: string;
   @ApiPropertyOptional({ description: 'Requis si le compte appartient à plusieurs entreprises.' })
   @IsOptional() @IsUUID() companyId?: string;
+  @ApiPropertyOptional({ description: 'Requis après la réponse « mfa_required » : 6 chiffres, ou un code de secours.' })
+  @IsOptional() @IsString() @Matches(SECOND_FACTOR) code?: string;
 }
 
 export class ChangePasswordDto {

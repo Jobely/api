@@ -74,8 +74,9 @@ export class AuthController {
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  async confirmPassword(@Auth() ctx: RequestContext, @Body() dto: ConfirmPasswordDto): Promise<void> {
-    await this.auth.confirmPassword(ctx, dto.password);
+  async confirmPassword(@Auth() ctx: RequestContext, @Body() dto: ConfirmPasswordDto, @Ip() ip: string,
+    @Headers('user-agent') ua?: string, @Headers('x-device-label') label?: string): Promise<void> {
+    await this.auth.confirmPassword(ctx, dto.password, meta(ip, ua, label));
   }
 
   @Post('change-password')
@@ -84,7 +85,7 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   async changePassword(@Auth() ctx: RequestContext, @Body() dto: ChangePasswordDto, @Ip() ip: string,
-    @Headers('user-agent') ua?: string): Promise<void> {
-    await this.auth.changePassword(ctx, dto, meta(ip, ua));
+    @Headers('user-agent') ua?: string, @Headers('x-device-label') label?: string): Promise<void> {
+    await this.auth.changePassword(ctx, dto, meta(ip, ua, label));
   }
 }

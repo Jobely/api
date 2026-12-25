@@ -3,7 +3,7 @@
  * BROUILLON de développement : à faire relire par un juriste avant l'ouverture au public (voir README).
  * Tout changement de fond exige une nouvelle version : les invités déclarent avoir lu cette version précise.
  */
-export const PRIVACY_POLICY_VERSION = '2026-12-25-brouillon';
+export const PRIVACY_POLICY_VERSION = '2026-12-25-brouillon-2';
 const LAST_UPDATED = '2026-12-25';
 
 interface Section { title: string; body: string }
@@ -15,15 +15,15 @@ const fr: Content = {
     { title: 'Qui est responsable de vos données ?', body:
       'Votre entreprise décide des informations enregistrées sur ses collaborateurs et de leur utilisation. Jobely les conserve et les traite pour son compte.\n\nJobely est responsable des données nécessaires au fonctionnement du service : votre compte, la sécurité, l\'abonnement et les paiements.' },
     { title: 'Quelles données sont enregistrées ?', body:
-      '• Votre compte : adresse e-mail et mot de passe, conservé sous une forme chiffrée irréversible.\n• Votre fiche : nom, prénom, e-mail et téléphone professionnels, poste, matricule, département, dates d\'arrivée et de départ.\n• Votre entreprise : nom, pays, devise, abonnement et factures.\n• La sécurité : connexions, type d\'appareil, adresse IP et journal des opérations sensibles.\n• Les notifications : un identifiant de l\'application sur votre téléphone, effacé après votre déconnexion.\n\nJobely ne reçoit jamais votre numéro de carte ni votre code mobile money : ils sont saisis sur la page du prestataire de paiement.' },
+      '• Votre compte : adresse e-mail et mot de passe, conservé sous une forme chiffrée irréversible.\n• Votre fiche : nom, prénom, e-mail et téléphone professionnels, poste, matricule, département, dates d\'arrivée et de départ.\n• Votre entreprise : nom, pays, devise, abonnement et factures.\n• La sécurité : connexions, modèle d\'appareil, adresse IP et journal des opérations sensibles.\n• Les notifications : un identifiant de l\'application sur votre téléphone, effacé après votre déconnexion.\n\nJobely ne reçoit jamais votre numéro de carte ni votre code mobile money : ils sont saisis sur la page du prestataire de paiement.' },
     { title: 'À quoi servent-elles ?', body:
       'À gérer les collaborateurs de votre entreprise, à vous connecter, à protéger les comptes, à envoyer les invitations et à gérer l\'abonnement.\n\nL\'application ne contient ni publicité ni outil de suivi publicitaire.' },
     { title: 'Qui peut les voir ?', body:
       'Dans votre entreprise, uniquement les personnes qui en ont le droit. Ces droits sont vérifiés à chaque opération. Les autres entreprises clientes n\'y ont jamais accès.\n\nL\'espace d\'administration de Jobely gère les formules et les paiements ; il ne donne pas accès aux fiches des collaborateurs.' },
     { title: 'Quels prestataires interviennent ?', body:
-      '• Railway héberge le service et sa base de données.\n• FedaPay encaisse l\'abonnement de l\'entreprise. Jobely lui transmet le montant, le nom de la formule et une référence, sans donnée sur les collaborateurs.\n• Brevo envoie les invitations par e-mail, lorsque votre entreprise choisit ce mode. Il reçoit votre prénom, votre adresse et le contenu du message.\n• Firebase (Google) fait parvenir les notifications sur votre téléphone, et Apple sur iPhone. Ils reçoivent un texte général, sans nom, montant ni motif.\n\nLeurs serveurs peuvent se trouver hors de votre pays.' },
+      '• Railway héberge le service et sa base de données.\n• FedaPay encaisse l\'abonnement de l\'entreprise. Jobely lui transmet le montant, le nom de la formule et une référence, sans donnée sur les collaborateurs.\n• Brevo envoie les e-mails de Jobely : invitations, codes de vérification, alertes de sécurité et rappels d\'abonnement. Il reçoit votre prénom, votre adresse et le contenu du message.\n• Firebase (Google) fait parvenir les notifications sur votre téléphone, et Apple sur iPhone. Ils reçoivent un texte général, sans nom, montant ni motif.\n\nLeurs serveurs peuvent se trouver hors de votre pays.' },
     { title: 'Combien de temps sont-elles conservées ?', body:
-      'Une fiche archivée est conservée, sans accès pour l\'ancien collaborateur. La fin d\'un abonnement ne supprime aucune donnée.\n\nLes durées précises de conservation seront fixées avant l\'ouverture du service au public.' },
+      'Une fiche archivée est conservée, sans accès pour l\'ancien collaborateur. La fin d\'un abonnement ne supprime aucune donnée. L\'historique de vos connexions est effacé après 12 mois.\n\nLes autres durées de conservation seront fixées avant l\'ouverture du service au public.' },
     { title: 'Comment sont-elles protégées ?', body:
       'Les données de chaque entreprise sont isolées dans la base. Les accès sont contrôlés par le serveur et les opérations sensibles sont inscrites dans un journal. Un compte est bloqué temporairement après plusieurs mots de passe erronés.' },
     { title: 'Quels sont vos droits ?', body:
@@ -39,15 +39,15 @@ const en: Content = {
     { title: 'Who is responsible for your data?', body:
       'Your company decides what is recorded about its employees and how it is used. Jobely stores and processes it on the company\'s behalf.\n\nJobely is responsible for the data needed to run the service: your account, security, subscription and payments.' },
     { title: 'What data is recorded?', body:
-      '• Your account: e-mail address and password, stored in an irreversibly encrypted form.\n• Your record: first and last name, work e-mail and phone, job title, employee number, department, start and end dates.\n• Your company: name, country, currency, subscription and invoices.\n• Security: sign-ins, device type, IP address and a log of sensitive operations.\n• Notifications: an identifier of the app on your phone, deleted after you sign out.\n\nJobely never receives your card number or mobile money code: you enter them on the payment provider\'s page.' },
+      '• Your account: e-mail address and password, stored in an irreversibly encrypted form.\n• Your record: first and last name, work e-mail and phone, job title, employee number, department, start and end dates.\n• Your company: name, country, currency, subscription and invoices.\n• Security: sign-ins, device model, IP address and a log of sensitive operations.\n• Notifications: an identifier of the app on your phone, deleted after you sign out.\n\nJobely never receives your card number or mobile money code: you enter them on the payment provider\'s page.' },
     { title: 'What is it used for?', body:
       'To manage your company\'s employees, sign you in, protect accounts, send invitations and manage the subscription.\n\nThe app contains no advertising and no advertising trackers.' },
     { title: 'Who can see it?', body:
       'Within your company, only the people who are allowed to. These rights are checked at every operation. Other client companies never have access.\n\nJobely\'s administration area manages plans and payments; it gives no access to employee records.' },
     { title: 'Which providers are involved?', body:
-      '• Railway hosts the service and its database.\n• FedaPay collects the company\'s subscription payments. Jobely sends it the amount, the plan name and a reference, with no employee data.\n• Brevo sends invitations by e-mail when your company chooses this option. It receives your first name, your address and the message.\n• Firebase (Google) delivers notifications to your phone, with Apple on iPhone. They receive a general text, with no name, amount or reason.\n\nTheir servers may be located outside your country.' },
+      '• Railway hosts the service and its database.\n• FedaPay collects the company\'s subscription payments. Jobely sends it the amount, the plan name and a reference, with no employee data.\n• Brevo sends Jobely\'s e-mails: invitations, verification codes, security alerts and subscription reminders. It receives your first name, your address and the message.\n• Firebase (Google) delivers notifications to your phone, with Apple on iPhone. They receive a general text, with no name, amount or reason.\n\nTheir servers may be located outside your country.' },
     { title: 'How long is it kept?', body:
-      'An archived record is kept, and the former employee loses access. The end of a subscription deletes no data.\n\nExact retention periods will be set before the service opens to the public.' },
+      'An archived record is kept, and the former employee loses access. The end of a subscription deletes no data. Your sign-in history is deleted after 12 months.\n\nOther retention periods will be set before the service opens to the public.' },
     { title: 'How is it protected?', body:
       'Each company\'s data is isolated in the database. Access is controlled by the server and sensitive operations are logged. An account is temporarily locked after several wrong passwords.' },
     { title: 'What are your rights?', body:

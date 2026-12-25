@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AdminModule } from './admin/admin.module';
+import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { APP_ENV, ConfigModule } from './config/config.module';
 import type { AppEnv } from './config/env';
@@ -17,6 +18,7 @@ import { PayrollModule } from './payroll/payroll.module';
 import { ReferenceController } from './reference/reference.controller';
 import { RemindersModule } from './reminders/reminders.module';
 import { RolesModule } from './roles/roles.module';
+import { SecurityModule } from './security/security.module';
 import { SubscriptionModule } from './subscription/subscription.module';
 import { TimeEntriesModule } from './time-entries/time-entries.module';
 import { TimePeriodsModule } from './time-periods/time-periods.module';
@@ -34,6 +36,8 @@ import { TimePeriodsModule } from './time-periods/time-periods.module';
     }),
     AuthModule,
     MeModule,
+    SecurityModule,
+    AuditModule,
     EmployeesModule,
     InvitationsModule,
     AdminModule,

@@ -7,7 +7,7 @@ const readline = require('readline');
 const { Writable } = require('stream');
 const argon2 = require('argon2');
 const { Client } = require('pg');
-const { matchTotp, otpauthUri, base32 } = require('../dist/admin/totp');
+const { matchTotp, otpauthUri, base32 } = require('../dist/common/totp');
 const { parseEncryptionKey, seal } = require('../dist/common/secret-box');
 
 const out = new Writable({ write(chunk, _e, cb) { if (!out.muted) process.stdout.write(chunk); cb(); } });

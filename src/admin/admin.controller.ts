@@ -2,11 +2,12 @@ import { Body, Controller, Delete, Get, Headers, HttpCode, Ip, Param, Patch, Pos
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { UuidPipe } from '../common/uuid.pipe';
+import { AdminAccountsService } from './admin-accounts.service';
 import { AdminAuthService, AdminContext } from './admin-auth.service';
 import { AdminCatalogService } from './admin-catalog.service';
 import { Admin, RequireAdmin } from './admin.guard';
 import {
-  AdminLoginDto, CreatePlanDto, CreateRegionDto, SetEntitlementDto, SetPriceDto, UpdatePlanDto, UpdateRegionDto, UpdateSettingsDto,
+  AdminLoginDto, CreatePlanDto, CreateRegionDto, ResetMfaDto, SetEntitlementDto, SetPriceDto, UpdatePlanDto, UpdateRegionDto, UpdateSettingsDto,
 } from './dto/admin.dto';
 
 @ApiTags('admin')
@@ -26,6 +27,19 @@ export class AdminAuthController {
   @RequireAdmin()
   async logout(@Admin() admin: AdminContext): Promise<void> {
     await this.auth.logout(admin);
+  }
+}
+
+@ApiTags('admin')
+@RequireAdmin()
+@Controller('admin/accounts')
+export class AdminAccountsController {
+  constructor(private readonly accounts: AdminAccountsService) {}
+
+  @Post('mfa-reset')
+  @HttpCode(204)
+  async resetMfa(@Admin() admin: AdminContext, @Body() dto: ResetMfaDto): Promise<void> {
+    await this.accounts.resetMfa(admin, dto);
   }
 }
 
