@@ -243,6 +243,7 @@ Jobely n'envoie pas d'argent : l'entreprise note ce qu'elle a déjà versé. Rie
 - **Routes** : `POST …/months/:month/payouts`, `POST …/employees/:id/payouts/:id/cancel`, `GET …/employees/:id/recap`, `GET /payroll/mine/:month/recap`, `GET …/months/:month/export`. Codes : `pay_not_validated`, `payment_changed`, `payout_cancelled`, `nothing_to_export` (409).
 - `pdfkit` reste en 0.20 : la 0.21 dépend de modules ESM que Jest ne charge pas. Police Inter (licence OFL) dans `src/payroll/fonts`.
 - **Non couvert** : versement des cotisations aux caisses, déclarations, bulletin de paie légal.
+- Montants affichés : francs CFA, guinéen, rwandais et congolais, dirham marocain et dinars s'écrivent toujours après le montant (« 9,840 F CFA » en anglais aussi) ; pour les autres devises, la langue décide (« 15,00 € », « €15.00 »). Même règle dans `src/payroll/pay-labels.ts` et dans l'application (`lib/core/utils/formatters.dart`).
 
 ## Notifications
 Prévenir quelqu'un quand il doit agir ou quand une décision le concerne, jamais pour ses propres actions. Lot 1 : dans l'application ; lot 2 : sur le téléphone (Firebase) ; à venir : choix de chacun et rappels.

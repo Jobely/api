@@ -1,6 +1,7 @@
 import {
   addDays, CompensationSource, computeLines, computePay, ContributionRule, contributionsOf, divideRound, FrozenPay, gapOf, monthEnd, PayBasis, PayInput, PersonSources,
 } from '../src/payroll/pay-engine';
+import { displayMoney } from '../src/payroll/pay-labels';
 
 /** Novembre 2026 : commence un dimanche, 21 jours travaillés du lundi au vendredi. */
 const MONTH = '2026-11';
@@ -236,5 +237,22 @@ describe('Moteur de paie', () => {
 
   it('une saisie sur une ligne disparue est ignorée', () => {
     expect(computeLines(MONTH, person([]), basis(), inputs({ 'comp-z': { amount: 5 } })).lines).toEqual([]);
+  });
+});
+
+describe('Montants des documents', () => {
+  const show = (...args: Parameters<typeof displayMoney>) => displayMoney(...args).replace(/\s/g, ' ');
+
+  it('francs, dirham et dinars : la devise suit toujours le montant', () => {
+    expect(show('150000', 'XOF', 'fr')).toBe('150 000 F CFA');
+    expect(show('150000', 'XOF', 'en')).toBe('150,000 F CFA');
+    expect(show('-6750', 'XOF', 'en')).toBe('-6,750 F CFA');
+    expect(show('12.50', 'MAD', 'en')).toBe('12.50 MAD');
+  });
+
+  it('euro et dollar : la langue décide', () => {
+    expect(show('15.00', 'EUR', 'fr')).toBe('15,00 €');
+    expect(show('15.00', 'EUR', 'en')).toBe('€15.00');
+    expect(show('-15.00', 'EUR', 'en')).toBe('-€15.00');
   });
 });

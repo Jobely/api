@@ -42,10 +42,16 @@ export const LABELS: Record<DocumentLang, Labels> = {
 };
 
 const LOCALES: Record<DocumentLang, string> = { fr: 'fr-FR', en: 'en-GB' };
+/** Devises écrites après le montant dans toutes les langues, comme dans l'application mobile. */
+const SYMBOL_ALWAYS_AFTER = new Set(['XOF', 'XAF', 'GNF', 'RWF', 'CDF', 'MAD', 'DZD', 'TND']);
 /** Montant décimal exact (« -6750 », « 12.50 ») dans la langue du document. */
 export function displayMoney(amount: string, currency: string, lang: DocumentLang): string {
   const digits = amount.split('.')[1]?.length ?? 0;
-  return new Intl.NumberFormat(LOCALES[lang], { style: 'currency', currency, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(Number(amount));
+  const format = new Intl.NumberFormat(LOCALES[lang], { style: 'currency', currency, minimumFractionDigits: digits, maximumFractionDigits: digits });
+  if (!SYMBOL_ALWAYS_AFTER.has(currency)) return format.format(Number(amount));
+  const parts = format.formatToParts(Number(amount));
+  const number = parts.filter((p) => p.type !== 'currency' && p.type !== 'literal').map((p) => p.value).join('');
+  return `${number}\u00a0${parts.find((p) => p.type === 'currency')!.value}`;
 }
 export const displayNumber = (n: number, lang: DocumentLang) => new Intl.NumberFormat(LOCALES[lang], { maximumFractionDigits: 3 }).format(n);
 /** « 2026-11-30 » → « 30 novembre 2026 » ; « 2026-11 » → « novembre 2026 ». */
