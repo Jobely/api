@@ -98,6 +98,8 @@ describe('Vérification de l\'adresse e-mail', () => {
       expect(fiche.work_email).toBe(target);
       const [log] = await asOwner<{ details: object }>("select details from audit.audit_log where action = 'account.email_verified' and actor_user_id = $1", [owner.ctx.userId]);
       expect(log.details).toEqual({ changed: true });
+      // L'ancienne adresse n'a jamais été prouvée : elle peut être celle d'un inconnu.
+      expect(t.mailer.sent.map((m) => m.to.email)).toEqual([target]);
     });
 
     it('une adresse professionnelle différente, choisie par l\'entreprise, n\'est pas touchée', async () => {
@@ -130,11 +132,79 @@ describe('Vérification de l\'adresse e-mail', () => {
       expect(answer(await verify(code))).toEqual([409, 'email_unavailable']);
       expect((await profile()).emailVerified).toBe(false);
     });
+  });
 
-    it('adresse déjà vérifiée : ne se remplace pas ainsi', async () => {
-      const s = await t.registerCompany();
-      await password(s);
-      expect(answer(await send({ email: mail() }, s))).toEqual([409, 'email_already_verified']);
+  describe('changer une adresse déjà vérifiée', () => {
+    let member: Session;
+    let before: string;
+    beforeEach(async () => {
+      member = await t.registerCompany();
+      before = (await profile(member)).email;
+    });
+
+    it('mot de passe exigé, code à la nouvelle adresse, ancienne prévenue sans dévoiler la nouvelle', async () => {
+      const target = mail();
+      expect(answer(await send({ email: target }, member))).toEqual([403, 'password_confirmation_required']);
+      await password(member);
+      const code = await getCode({ email: target }, member);
+      expect(await profile(member)).toMatchObject({ email: before, emailVerified: true });
+      expect((await login(before)).status).toBe(200);
+      expect(answer(await verify(other(code), member))).toEqual([400, 'code_invalid']);
+      expect((await verify(code, member)).status).toBe(204);
+
+      expect(await profile(member)).toMatchObject({ email: target, emailVerified: true });
+      expect((await login(target)).status).toBe(200);
+      expect(answer(await login(before))).toEqual([401, 'invalid_credentials']);
+      const warning = t.mailer.sent.at(-1)!;
+      expect(warning.to.email).toBe(before);
+      expect(warning.subject).toContain('a changé');
+      expect(warning.text).toContain('contact@demo.test');
+      expect(JSON.stringify(warning)).not.toContain(target);
+    });
+
+    it('mot de passe oublié suit la nouvelle adresse', async () => {
+      const target = mail();
+      await password(member);
+      await verify(await getCode({ email: target }, member), member);
+      t.mailer.sent = [];
+      await t.http.post('/auth/password-reset').send({ email: before });
+      await t.http.post('/auth/password-reset').send({ email: target });
+      for (let i = 0; i < 100 && !t.mailer.sent.length; i++) await new Promise((r) => setTimeout(r, 10));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(t.mailer.sent.map((m) => m.to.email)).toEqual([target]);
+    });
+
+    it('avertissement non parti : le changement reste fait', async () => {
+      const target = mail();
+      await password(member);
+      const code = await getCode({ email: target }, member);
+      t.mailer.fail = true;
+      expect((await verify(code, member)).status).toBe(204);
+      expect((await profile(member)).email).toBe(target);
+    });
+
+    it('abandonner ne change rien ; la même adresse ou celle d\'un autre compte est refusée', async () => {
+      await password(member);
+      expect(answer(await send({ email: before.toUpperCase() }, member))).toEqual([409, 'email_already_verified']);
+      expect(answer(await send({ email: (await profile()).email }, member))).toEqual([409, 'email_unavailable']);
+      await getCode({ email: mail() }, member);
+      await age(16, member);
+      expect(answer(await verify(lastCode(), member))).toEqual([400, 'code_expired']);
+      expect(await profile(member)).toMatchObject({ email: before, emailVerified: true });
+    });
+
+    it('dans plusieurs entreprises : chaque fiche à cette adresse suit, celles des autres non', async () => {
+      const second = await t.registerCompany();
+      const colleague = await t.addEmployee(second, { email: 'collegue@demo.test' });
+      const id = await t.addEmployee(second, { email: before });
+      await asOwner(`with m as (insert into platform.membership (company_id, user_id, status, activated_at) values ($1, $2, 'active', now()) returning id)
+        update hr.employee set membership_id = (select id from m) where id = $3`, [second.ctx.companyId, member.ctx.userId, id]);
+      const target = mail();
+      await password(member);
+      await verify(await getCode({ email: target }, member), member);
+      const address = async (employee: string) => (await t.get(`/employees/${employee}`, second)).body.workEmail;
+      expect(await address(id)).toBe(target);
+      expect(await address(colleague)).toBe('collegue@demo.test');
     });
   });
 

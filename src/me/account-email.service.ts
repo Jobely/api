@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { sql } from 'kysely';
 import { writeAudit } from '../audit/audit';
 import { accountHash, newAccountCode } from '../auth/account-code';
@@ -10,13 +10,15 @@ import type { AppEnv } from '../config/env';
 import { DbService } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
 import { EmailSender } from '../email/email-sender';
-import { verificationEmail } from './verification-email';
+import { addressChangedEmail, verificationEmail } from './verification-email';
 
 type CodeResult = 'ok' | 'limited' | 'verified' | 'taken';
 
-/** Vérification de l'adresse du compte, et correction d'une adresse mal saisie (migration 038). */
+/** Vérification et changement de l'adresse du compte (migrations 038 et 039). */
 @Injectable()
 export class AccountEmailService {
+  private readonly logger = new Logger(AccountEmailService.name);
+
   constructor(private readonly db: DbService, private readonly mailer: EmailSender, @Inject(APP_ENV) private readonly env: AppEnv) {}
 
   /** Envoie un code à l'adresse du compte, ou à `email`, qui ne la remplacera qu'une fois le code saisi. */
@@ -49,20 +51,25 @@ export class AccountEmailService {
   }
 
   async confirm(ctx: RequestContext, code: string, meta: ClientMeta): Promise<void> {
-    const result = await this.db.withContext(ctx, async (trx) => {
-      const { rows: [r] } = await sql<{ result: 'ok' | 'invalid' | 'expired' | 'taken'; changed: boolean }>`
-        select o_result as result, o_changed as changed from platform.confirm_email(${this.hash(ctx, code)})`.execute(trx);
+    const { result, previous } = await this.db.withContext(ctx, async (trx) => {
+      const { rows: [r] } = await sql<{ result: 'ok' | 'invalid' | 'expired' | 'taken'; changed: boolean; previous: string | null }>`
+        select o_result as result, o_changed as changed, o_previous as previous from platform.confirm_email(${this.hash(ctx, code)})`.execute(trx);
       if (r.result === 'ok') {
         await writeAudit(trx, ctx, {
           action: 'account.email_verified', resourceType: 'user_account', resourceId: ctx.userId, ip: meta.ip, userAgent: meta.userAgent,
           details: { changed: r.changed },
         });
       }
-      return r.result; // l'essai manqué est compté : il ne faut pas annuler la transaction
+      return r; // l'essai manqué est compté : il ne faut pas annuler la transaction
     });
     if (result === 'invalid') throw apiError.codeInvalid();
     if (result === 'expired') throw apiError.codeExpired();
     if (result === 'taken') throw apiError.emailUnavailable();
+    // Le changement est fait : un avertissement non parti ne doit pas le présenter comme un échec.
+    if (previous) {
+      await this.mailer.send({ to: { email: previous }, ...addressChangedEmail(this.env.contactEmail) })
+        .catch(() => this.logger.error('Avertissement de changement d\'adresse non envoyé.'));
+    }
   }
 
   private hash(ctx: RequestContext, code: string): Buffer {

@@ -13,3 +13,17 @@ export function verificationEmail(firstName: string | null, code: string) {
     text: `${greeting}\n\n${intro}\n\n${code}\n\n${CODE_LIMITS}\n\n${footer}`,
   };
 }
+
+/** Envoyé à l'ancienne adresse, qui ne peut plus servir à retrouver le compte : d'où le contact. La nouvelle n'est pas citée. */
+export function addressChangedEmail(contact: string | undefined) {
+  const main = 'Votre compte Jobely utilise maintenant une autre adresse e-mail. Celle-ci ne permet plus de s\'y connecter.';
+  const footer = `Ce n'était pas vous ? Changez votre mot de passe dans l'application si vous y êtes encore connecté${contact ? `, et écrivez-nous sans attendre : ${contact}` : ', et prévenez votre entreprise'}.`;
+  return {
+    subject: 'L\'adresse e-mail de votre compte Jobely a changé',
+    html: emailLayout({
+      title: 'Adresse changée', preheader: 'Cette adresse n\'est plus celle de votre compte.', greeting: 'Bonjour,', heading: 'Votre adresse e-mail a changé',
+      body: emailParagraph(main), footer,
+    }),
+    text: `Bonjour,\n\n${main}\n\n${footer}`,
+  };
+}
