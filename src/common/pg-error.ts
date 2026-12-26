@@ -47,6 +47,8 @@ export function mapPgError(e: unknown): unknown {
     case 'JB066': return apiError.conflict('contribution_ended', 'Cette cotisation est arrêtée.');
     case 'JB067': return apiError.payNotValidated();
     case 'JB065': return apiError.permissionDenied();
+    case 'JB070': return apiError.conflict('data_request_closed', 'Cette demande a déjà été traitée ou retirée.');
+    case 'JB071': return apiError.ownDataRequest();
     case 'JB051': return apiError.conflict('own_balance_forbidden', 'Votre solde doit être corrigé par quelqu\'un d\'autre.');
   }
   switch (e.constraint) {
@@ -63,6 +65,7 @@ export function mapPgError(e: unknown): unknown {
     case 'work_category_active_name': return apiError.conflict('work_category_name_taken', 'Une catégorie de travail porte déjà ce nom.');
     case 'leave_request_no_overlap': return apiError.conflict('leave_overlap', 'Une absence existe déjà sur ces dates.');
     case 'leave_event_reason': return apiError.invalidField('reason', 'required');
+    case 'data_request_open_field': return apiError.conflict('data_request_pending', 'Une demande est déjà en attente pour cette information.');
     case 'team_active_name': return apiError.conflict('group_name_taken', 'Un groupe porte déjà ce nom.');
     case 'role_company_name': return apiError.conflict('responsibility_name_taken', 'Une responsabilité porte déjà ce nom.');
     case 'leave_type_active_name': return apiError.conflict('leave_type_name_taken', 'Un type d\'absence porte déjà ce nom.');

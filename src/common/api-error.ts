@@ -42,6 +42,7 @@ export const apiError = {
   timeEntryChanged: () => new ConflictException({ code: 'time_entry_changed', message: 'Cette déclaration vient d\'être modifiée : rechargez-la.' }),
   timeEntryNotEditable: () => new ConflictException({ code: 'time_entry_not_editable', message: 'Cette déclaration ne peut plus être modifiée ainsi.' }),
   selfReviewForbidden: () => new ForbiddenException({ code: 'self_review_forbidden', message: 'Ces heures doivent être contrôlées par quelqu\'un d\'autre.' }),
+  ownDataRequest: () => new ForbiddenException({ code: 'own_data_request_forbidden', message: 'Votre demande doit être traitée par quelqu\'un d\'autre.' }),
   ownPay: () => new ForbiddenException({ code: 'own_compensation_forbidden', message: 'Votre rémunération doit être fixée par quelqu\'un d\'autre.' }),
   secondPersonRequired: () => new ConflictException({ code: 'second_person_required', message: 'Une autre personne doit valider cette paie.' }),
   payValidated: () => new ConflictException({ code: 'pay_validated', message: 'Cette paie est validée : elle ne change plus.' }),

@@ -166,11 +166,16 @@ alerte par e-mail, rôle PostgreSQL dédié ; formule Pro et retour à un instan
 Tout est dans `backup/` (image séparée), `scripts/check-restore.js` et `src/backups` (alerte si une copie manque). `jobly_backup` contourne la RLS : jamais utilisé par l'API. Nouvelle donnée chiffrée par l'API : l'ajouter à `check-restore.js` ;
 nouvelle demande ou session à annuler après un retour en arrière : `backup/after-restore.sql`. Nouvelle tâche automatique : respecter `env.automaticTasks`. Vérifier avec `backup/test.sh`.
 
+**Mes données** (branche `feature/mes-donnees`, partie de `feature/sauvegardes`, migration 047, fait, relié). Décisions validées : export en un seul PDF lisible, créé aussitôt et partagé par le téléphone, sans copie gardée,
+paies validées comprises, mot de passe redemandé avant chaque export ; rectification : la personne donne la bonne valeur, accepter corrige la fiche aussitôt, refuser exige un motif, demande libre pour le reste.
+Choix faits sans demander, à confirmer : `data_requests.manage` reste au propriétaire et aux RH ; nul ne traite sa propre demande sauf le propriétaire ; 30 jours pour répondre ; export ouvert même sans abonnement actif.
+Tout est dans `src/personal-data`. Nouvelle donnée personnelle enregistrée quelque part : l'ajouter à `data-export.service.ts` (et à la politique de confidentialité). Codes SQL : JB070, JB071.
+
 ## À faire ensuite (ordre convenu)
 1. ~~Valider le déploiement Railway et relier `Jobely/api`~~ : fait.
 2. ~~Module **employés**~~ : fait, à fusionner avec les abonnements (sinon une entreprise bloquée ne peut pas s'abonner).
-3. **Abonnements/paiements** (4 lots faits ; prestataire définitif à choisir), puis heures (3 lots faits), puis congés (3 lots faits), puis paie (4 lots faits), puis notifications (3 lots faits), puis compte (3 lots faits), puis sécurité (3 lots faits).
-4. App Flutter (branche `feature/api` de `Jobely/mobile`) : inscription, connexion, abonnement, paiement, invitations, heures (déclaration, contrôle, clôture), groupes et chefs d'équipe, congés, responsabilités, rémunérations, paie du mois, cotisations, versements et documents, notifications, préférences et rappels, mot de passe oublié, vérification et changement de l'e-mail, double authentification, appareils, journal d'audit reliés ;
+3. **Abonnements/paiements** (4 lots faits ; prestataire définitif à choisir), puis heures (3 lots faits), puis congés (3 lots faits), puis paie (4 lots faits), puis notifications (3 lots faits), puis compte (3 lots faits), puis sécurité (3 lots faits), puis « Mes données » (fait).
+4. App Flutter (branche `feature/api` de `Jobely/mobile`) : inscription, connexion, abonnement, paiement, invitations, heures (déclaration, contrôle, clôture), groupes et chefs d'équipe, congés, responsabilités, rémunérations, paie du mois, cotisations, versements et documents, notifications, préférences et rappels, mot de passe oublié, vérification et changement de l'e-mail, double authentification, appareils, journal d'audit, export et rectification de ses données reliés ;
    chaque nouveau module d'API est à y relier (codes d'erreur stables : `invalid_credentials`,
    `rate_limited`, `email_unavailable`, `session_revoked`, `validation_error`… à mapper sur `AppFailureType`).
 

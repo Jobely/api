@@ -7,6 +7,7 @@ export type NotificationKind =
   | 'leave.requested' | 'leave.declared' | 'leave.withdrawn' | 'leave.approved' | 'leave.rejected' | 'leave.cancelled' | 'leave.entered_for_you'
   | 'pay.prepared' | 'pay.validated' | 'pay.payout'
   | 'team.manager_changed' | 'team.member_assigned' | 'team.role_granted'
+  | 'team.data_requested' | 'team.data_answered'
   | 'team.invitation_accepted' // déclencheur SQL
   | 'security.new_login' | 'security.mfa_required' | 'security.mfa_reset' // fonctions SQL ; jamais coupées
   | 'reminder.hours_missing' | 'reminder.hours_to_review' | 'reminder.leave_to_review' | 'reminder.month_to_close'; // platform.send_reminders

@@ -30,6 +30,8 @@ const TEXTS: Record<NotificationKind, Record<PushLocale, string>> = {
   'team.manager_changed': { fr: 'Vous avez un nouveau chef d\'équipe.', en: 'You have a new team leader.' },
   'team.member_assigned': { fr: 'Une personne a rejoint votre équipe.', en: 'Someone joined your team.' },
   'team.role_granted': { fr: 'Vous avez une nouvelle responsabilité.', en: 'You have a new responsibility.' },
+  'team.data_requested': { fr: 'Une demande de correction attend votre réponse.', en: 'A correction request is waiting for your answer.' },
+  'team.data_answered': { fr: 'Votre demande de correction a reçu une réponse.', en: 'Your correction request has an answer.' },
   'reminder.hours_missing': { fr: 'Pensez à déclarer vos heures.', en: 'Remember to log your hours.' },
   'reminder.hours_to_review': VALIDATE_HOURS,
   'reminder.leave_to_review': { fr: 'Des demandes d\'absence attendent votre réponse.', en: 'Absence requests are waiting for your answer.' },

@@ -17,6 +17,7 @@ import { LeaveModule } from './leave/leave.module';
 import { MeModule } from './me/me.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { PayrollModule } from './payroll/payroll.module';
+import { PersonalDataModule } from './personal-data/personal-data.module';
 import { ReferenceController } from './reference/reference.controller';
 import { RemindersModule } from './reminders/reminders.module';
 import { RolesModule } from './roles/roles.module';
@@ -50,6 +51,7 @@ import { TimePeriodsModule } from './time-periods/time-periods.module';
     GroupsModule,
     RolesModule,
     PayrollModule,
+    PersonalDataModule,
     RemindersModule,
     NotificationsModule,
     BackupsModule,

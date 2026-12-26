@@ -3,8 +3,8 @@
  * BROUILLON de développement : à faire relire par un juriste avant l'ouverture au public (voir README).
  * Tout changement de fond exige une nouvelle version : les invités déclarent avoir lu cette version précise.
  */
-export const PRIVACY_POLICY_VERSION = '2026-12-25-brouillon-3';
-const LAST_UPDATED = '2026-12-25';
+export const PRIVACY_POLICY_VERSION = '2026-12-26-brouillon-4';
+const LAST_UPDATED = '2026-12-26';
 
 interface Section { title: string; body: string }
 interface Content { summary: string; sections: Section[] }
@@ -27,7 +27,7 @@ const fr: Content = {
     { title: 'Comment sont-elles protégées ?', body:
       'Les données de chaque entreprise sont isolées dans la base. Les accès sont contrôlés par le serveur et les opérations sensibles sont inscrites dans un journal. Un compte est bloqué temporairement après plusieurs mots de passe erronés.' },
     { title: 'Quels sont vos droits ?', body:
-      'Vous pouvez demander à consulter vos données, à les faire corriger ou supprimer, ou vous opposer à leur utilisation, dans les conditions prévues par la loi. Adressez-vous d\'abord à votre entreprise, qui gère votre fiche, ou à Jobely depuis l\'écran « Contacter l\'équipe Jobely ».\n\nAu Togo, la loi n° 2019-014 du 29 octobre 2019 protège les données personnelles. L\'autorité compétente est l\'Instance de protection des données à caractère personnel (IPDCP).' },
+      'Vous pouvez demander à consulter vos données, à les faire corriger ou supprimer, ou vous opposer à leur utilisation, dans les conditions prévues par la loi.\n\nDans Profil, « Exporter mes données » crée un document avec ce que Jobely enregistre sur vous, et « Demander une rectification » transmet une correction aux RH et au propriétaire de votre entreprise. Votre demande et leur réponse sont conservées.\n\nPour le reste, adressez-vous d\'abord à votre entreprise, qui gère votre fiche, ou à Jobely depuis l\'écran « Contacter l\'équipe Jobely ».\n\nAu Togo, la loi n° 2019-014 du 29 octobre 2019 protège les données personnelles. L\'autorité compétente est l\'Instance de protection des données à caractère personnel (IPDCP).' },
     { title: 'Et si cette politique change ?', body:
       'La date de mise à jour figure en haut de cette page. La version lue par chaque collaborateur invité est conservée avec son invitation.' },
   ],
@@ -51,7 +51,7 @@ const en: Content = {
     { title: 'How is it protected?', body:
       'Each company\'s data is isolated in the database. Access is controlled by the server and sensitive operations are logged. An account is temporarily locked after several wrong passwords.' },
     { title: 'What are your rights?', body:
-      'You can ask to see your data, have it corrected or deleted, or object to its use, under the conditions set by law. Contact your company first, as it manages your record, or Jobely from the “Contact the Jobely team” screen.\n\nIn Togo, Law No. 2019-014 of 29 October 2019 protects personal data. The competent authority is the Instance de protection des données à caractère personnel (IPDCP).' },
+      'You can ask to see your data, have it corrected or deleted, or object to its use, under the conditions set by law.\n\nIn Profile, “Export my data” creates a document with what Jobely records about you, and “Request a correction” sends a correction to your company\'s HR and owner. Your request and their answer are kept.\n\nFor anything else, contact your company first, as it manages your record, or Jobely from the “Contact the Jobely team” screen.\n\nIn Togo, Law No. 2019-014 of 29 October 2019 protects personal data. The competent authority is the Instance de protection des données à caractère personnel (IPDCP).' },
     { title: 'What if this policy changes?', body:
       'The update date is shown at the top of this page. The version read by each invited employee is kept with their invitation.' },
   ],

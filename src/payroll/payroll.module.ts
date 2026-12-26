@@ -18,5 +18,6 @@ import { PayrollScope } from './payroll-scope';
   imports: [AuthModule],
   controllers: [CompensationController, ContributionController, PayMonthController, PayoutController],
   providers: [CompensationService, ContributionService, PayDocumentService, PayMonthService, PaySources, PayoutService, PayoutStore, PayrollCrypto, PayrollScope],
+  exports: [PayMonthService],
 })
 export class PayrollModule {}

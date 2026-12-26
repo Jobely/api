@@ -333,7 +333,7 @@ Jobely n'envoie pas d'argent : l'entreprise note ce qu'elle a déjà versé. Rie
 - **Export comptable** (`payroll.export` et mot de passe confirmé) : CSV des paies validées, une ligne par élément (`content=pays`) ou par versement (`content=payouts`), en français (`;` et virgule décimale) ou en anglais. Les textes commençant par une formule sont neutralisés.
 - Chaque versement, annulation, PDF et export est journalisé, sans montant.
 - **Routes** : `POST …/months/:month/payouts`, `POST …/employees/:id/payouts/:id/cancel`, `GET …/employees/:id/recap`, `GET /payroll/mine/:month/recap`, `GET …/months/:month/export`. Codes : `pay_not_validated`, `payment_changed`, `payout_cancelled`, `nothing_to_export` (409).
-- `pdfkit` reste en 0.20 : la 0.21 dépend de modules ESM que Jest ne charge pas. Police Inter (licence OFL) dans `src/payroll/fonts`.
+- `pdfkit` reste en 0.20 : la 0.21 dépend de modules ESM que Jest ne charge pas. Mise en page commune aux PDF dans `src/common/pdf-report.ts`, police Inter (licence OFL) dans `src/common/fonts`.
 - **Non couvert** : versement des cotisations aux caisses, déclarations, bulletin de paie légal.
 - Montants affichés : francs CFA, guinéen, rwandais et congolais, dirham marocain et dinars s'écrivent toujours après le montant (« 9,840 F CFA » en anglais aussi) ; pour les autres devises, la langue décide (« 15,00 € », « €15.00 »). Même règle dans `src/payroll/pay-labels.ts` et dans l'application (`lib/core/utils/formatters.dart`).
 
@@ -343,10 +343,10 @@ Prévenir quelqu'un quand il doit agir ou quand une décision le concerne, jamai
 | Qui | Quand |
 |---|---|
 | Chefs d'équipe de ses groupes, sinon tous ceux qui ont le droit de valider | heures à valider (une seule notification tant qu'elle n'est pas lue), absence demandée, déclarée ou retirée |
-| Collaborateur | heures contestées, à corriger, saisies ou modifiées pour lui ; absence acceptée, refusée, annulée ou saisie pour lui ; paie validée, versement noté ; nouveau chef d'équipe, nouvelle responsabilité |
+| Collaborateur | heures contestées, à corriger, saisies ou modifiées pour lui ; absence acceptée, refusée, annulée ou saisie pour lui ; paie validée, versement noté ; nouveau chef d'équipe, nouvelle responsabilité ; réponse à sa demande de rectification |
 | Nouveau chef d'équipe | une personne lui est confiée |
 | Finance et propriétaire | paies signalées prêtes |
-| Propriétaire et RH | invitation acceptée |
+| Propriétaire et RH | invitation acceptée, rectification demandée |
 
 - **Contenu** : dates, mois et responsabilités seulement (contrainte SQL `notification_payload_keys`) ; jamais de montant, de motif, de type ni de raison d'absence. Le texte est écrit par l'application ; un `kind` inconnu y a un texte général.
 - **Écriture** : `src/notifications/notify.ts`, dans la transaction de l'opération : une opération annulée ne prévient personne. L'invitation acceptée passe par un déclencheur SQL.
@@ -419,6 +419,12 @@ Désactivés au départ, réglés par le propriétaire ou les RH. Un rappel ne b
 - `GET /legal/privacy-policy` sert le texte (français, anglais) écrit dans `src/legal/privacy-policy.ts`. Il est **versionné** : l'invité coche « J'ai lu », l'application renvoie la version affichée, et elle est conservée dans `platform.invitation.privacy_policy_version`. Version dépassée : 409 `privacy_policy_changed`.
 - **Le texte actuel est un brouillon.** Avant l'ouverture au public : relecture par un juriste, raison sociale, durées de conservation, et déclaration préalable à l'IPDCP (loi togolaise n° 2019-014).
 - `GET /reference/contact` renvoie `CONTACT_EMAIL` ; l'application ouvre la messagerie de l'appareil. Absente : 503 `contact_not_configured`.
+
+### Mes données
+- **Exporter** (`GET /me/export`) : un PDF lisible, créé à la demande et jamais conservé. Mot de passe confirmé exigé ; l'application le redemande à chaque export. Contenu : compte, fiche, groupes, responsabilités, heures, absences, soldes et mouvements, paies **validées** et versements, ses demandes, appareils et connexions des 12 derniers mois. Absents, et le document le dit : les échanges sur une déclaration ou une absence, et la paie en préparation. Reste possible quand l'abonnement est terminé.
+- **Rectifier** (`/me/data-requests`) : la personne choisit une information de sa fiche (prénom, nom, fonction, e-mail et téléphone professionnels, matricule, date d'embauche) et donne la bonne valeur, contrôlée comme une modification de fiche. **Accepter corrige la fiche dans la même transaction** ; refuser exige un motif. Pour le reste (heures, absences, paie), demande libre, corrigée à la main puis marquée comme traitée. Une information facultative peut être vidée, jamais le nom.
+- **Traiter** : droit `data_requests.manage` (propriétaire et RH). Personne ne traite sa propre demande, sauf le propriétaire. Une seule demande en attente par information ; la personne peut la retirer. Réponse attendue sous 30 jours (`due_at`), délai à confirmer par le juriste. Collaborateur parti : la correction de sa fiche peut seulement être refusée.
+- Ces règles sont aussi dans la base (migration 047 : RLS, index unique, déclencheur `platform.close_data_request`). L'audit note l'information concernée, jamais sa valeur.
 
 ## Espace admin (plateforme)
 Réservé à l'équipe Jobely, sans lien avec les comptes clients : formules, limites, modules, régions, prix, durée d'essai et délai de grâce y sont des **données**, modifiables sans déploiement.
@@ -511,6 +517,11 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 | GET | `/leave/absences?from=&to=` | Absences accordées de l'équipe, 92 jours au plus |
 | POST | `/auth/password-reset`, `/auth/password-reset/verify`, `/auth/password-reset/complete` | Mot de passe oublié : demander un code (`email`), le vérifier (`email`, `code` → `resetToken`), choisir le mot de passe (`resetToken`, `newPassword`) |
 | POST | `/me/email/code`, `/me/email/verify` | Vérifier son adresse : envoyer un code (`email` facultatif pour corriger l'adresse), le saisir (`code`) |
+| GET | `/me/export?lang=` | Ses données en PDF (mot de passe confirmé) |
+| GET, POST | `/me/data-requests` | Sa fiche et ses demandes ; en envoyer une (`field` et `value`, ou `message` seul) |
+| POST | `/me/data-requests/:id/withdraw` | Retire sa demande |
+| GET | `/data-requests?state=open\|closed`, `/data-requests/todo` | Demandes de rectification de l'entreprise ; nombre à traiter (`data_requests.manage`) |
+| POST | `/data-requests/:id/accept`, `/refuse` | Accepte (`answer` facultatif) et corrige la fiche ; refuse (`answer` obligatoire) |
 | POST | `/auth/confirm-password` | Confirme le mot de passe avant une action sensible (10 minutes) |
 | GET | `/roles` | Types de responsabilité, droits et personnes qui les portent (`roles.assign`) |
 | POST | `/roles` | Crée un type (`name`, `rights`) ; `roles.manage` |

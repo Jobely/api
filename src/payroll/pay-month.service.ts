@@ -236,6 +236,23 @@ export class PayMonthService {
     });
   }
 
+  /** Toutes ses paies validées, de la plus récente à la plus ancienne, pour l'export de ses données (src/personal-data). */
+  async ownHistory(trx: Trx, ctx: RequestContext, employeeId: string): Promise<OwnPay[]> {
+    const { rows } = await this.db.asPayroll(trx, () => sql<{ month: string }>`
+      select to_char(lower(p.period), 'YYYY-MM') as month from payroll.payment_obligation o join payroll.pay_period p on p.id = o.pay_period_id
+      where o.employee_id = ${employeeId} and o.validation_status = 'validated' order by p.period desc`.execute(trx));
+    if (rows.length === 0) return [];
+    const company = await this.scope.company(trx, ctx);
+    const settings = await loadPayrollSettings(trx);
+    const payouts = await this.payouts.load(trx, ctx, null, employeeId);
+    const pays: OwnPay[] = [];
+    for (const { month } of rows) {
+      const [pay] = await this.sources.load(trx, ctx, month, settings, employeeId);
+      if (pay) pays.push(this.ownView(month, pay, payouts.filter((p) => p.month === month), company));
+    }
+    return pays;
+  }
+
   // ------------------------------------------------------------------ interne
   /** Une saisie du mois : sous verrou, sur une paie non validée, avec son effet recalculé en retour. */
   private edit(

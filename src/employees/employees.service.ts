@@ -129,27 +129,19 @@ export class EmployeesService {
 
   /** Modifie les champs fournis. Le statut n'est pas modifiable ici (voir archive et restore). */
   async update(ctx: RequestContext, id: string, dto: UpdateEmployeeDto, meta: Meta): Promise<EmployeeDetail> {
-    const fields = (Object.keys(UPDATABLE) as (keyof typeof UPDATABLE)[]).filter((f) => dto[f] !== undefined);
-    if (fields.length === 0) throw apiError.invalidField('body', 'isNotEmpty');
-    const assignments = fields.map((f) => sql`${sql.ref(UPDATABLE[f])} = ${dto[f]}`);
     try {
-      const detail = await this.db.withContext(ctx, async (trx) => {
-        const employee = await lockEmployeeInScope(trx, ctx, id, 'employees.update', meta);
-        if (!employee) return null;
-        if (employee.status === 'archived') throw apiError.employeeArchived();
-        await sql`update hr.employee set ${sql.join(assignments)} where id = ${id}`.execute(trx);
-        // Une mutation vers un autre département exige le droit sur le département d'arrivée aussi.
-        await this.assertStillInScope(trx, ctx, id, 'employees.update');
-        await writeAudit(trx, ctx, { // noms des champs seulement, jamais leurs valeurs
-          action: 'employee.updated', resourceType: 'employee', resourceId: id, ...meta, details: { fields: fields.join(',') },
-        });
-        return this.detailAfterWrite(trx, ctx, id);
-      });
+      const detail = await this.db.withContext(ctx, async (trx) =>
+        (await this.write(trx, ctx, id, dto, meta) ? this.detailAfterWrite(trx, ctx, id) : null));
       if (!detail) throw apiError.employeeNotFound();
       return detail;
     } catch (e) {
       return this.rejectWrite(ctx, e, 'employees.update', meta);
     }
+  }
+
+  /** Correction acceptée, dans la transaction de la demande (src/personal-data). */
+  async correct(trx: Trx, ctx: RequestContext, id: string, dto: UpdateEmployeeDto, meta: Meta): Promise<void> {
+    if (!await this.write(trx, ctx, id, dto, meta)) throw apiError.permissionDenied();
   }
 
   /** Mêmes calculs que l'archivage (absence.settle_departure), sans rien écrire. */
@@ -260,6 +252,22 @@ export class EmployeesService {
     await sql`select platform.revoke_session_family(f.token_family, 'membership_ended')
               from (select distinct token_family from platform.device_session
                     where membership_id = ${membershipId} and revoked_at is null) f`.execute(trx);
+  }
+
+  /** Faux : fiche inconnue ou hors du périmètre de l'appelant. */
+  private async write(trx: Trx, ctx: RequestContext, id: string, dto: UpdateEmployeeDto, meta: Meta): Promise<boolean> {
+    const fields = (Object.keys(UPDATABLE) as (keyof typeof UPDATABLE)[]).filter((f) => dto[f] !== undefined);
+    if (fields.length === 0) throw apiError.invalidField('body', 'isNotEmpty');
+    const employee = await lockEmployeeInScope(trx, ctx, id, 'employees.update', meta);
+    if (!employee) return false;
+    if (employee.status === 'archived') throw apiError.employeeArchived();
+    await sql`update hr.employee set ${sql.join(fields.map((f) => sql`${sql.ref(UPDATABLE[f])} = ${dto[f]}`))} where id = ${id}`.execute(trx);
+    // Une mutation vers un autre département exige le droit sur le département d'arrivée aussi.
+    await this.assertStillInScope(trx, ctx, id, 'employees.update');
+    await writeAudit(trx, ctx, { // noms des champs seulement, jamais leurs valeurs
+      action: 'employee.updated', resourceType: 'employee', resourceId: id, ...meta, details: { fields: fields.join(',') },
+    });
+    return true;
   }
 
   private async assertStillInScope(trx: Trx, ctx: RequestContext, id: string, permission: PermissionCode): Promise<void> {

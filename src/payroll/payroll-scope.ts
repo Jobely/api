@@ -39,7 +39,7 @@ export class PayrollScope {
     if (!rows[0].allowed) throw apiError.permissionDenied();
   }
 
-  private async company(trx: Trx, ctx: RequestContext): Promise<Company> {
+  async company(trx: Trx, ctx: RequestContext): Promise<Company> {
     const { rows } = await sql<Company>`
       select c.display_name as name, c.default_currency as currency, coalesce(k.minor_digits, 2)::integer as digits,
              to_char(now() at time zone app.safe_timezone(c.default_timezone), 'YYYY-MM-DD') as today,
