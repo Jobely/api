@@ -36,7 +36,7 @@ describe('Notifications, lot 1 : dans l\'application (e2e)', () => {
   const kinds = async (s: Session) => (await inbox(s)).items.map((n) => n.kind);
   const unread = async (s: Session) => (await t.get('/notifications/unread', s)).body.unread;
   const declare = async (s: Session, body: object = {}) => {
-    const r = await t.post('/time-entries', s, { date: iso(today - DAY), start: '08:00', end: '12:00', breakMinutes: 0, ...body });
+    const r = await t.declareHours(s, { date: iso(today - DAY), start: '08:00', end: '12:00', breakMinutes: 0, ...body });
     expect(r.status).toBe(201);
     return r.body as { id: string; version: number };
   };

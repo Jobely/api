@@ -87,7 +87,8 @@ export class DbService implements OnModuleDestroy {
     return this.kysely.transaction().execute(async (trx) => {
       await sql`select set_config('app.current_user', ${ctx.userId}, true),
                        set_config('app.current_company', ${ctx.companyId}, true),
-                       set_config('app.current_membership', ${ctx.membershipId}, true)`.execute(trx);
+                       set_config('app.current_membership', ${ctx.membershipId}, true),
+                       set_config('app.lang', ${ctx.lang ?? 'fr'}, true)`.execute(trx);
       const { rows } = await sql<{ access: boolean; temporary: boolean; mfa: boolean; verified: boolean; overdue: boolean; unused: boolean }>`
         select billing.has_active_access(c.id) as access, u.temporary_password_expires_at is not null as temporary,
                platform.mfa_active(u.id) as mfa, s.mfa_verified_at is not null as verified, coalesce(platform.mfa_deadline(m.id) <= now(), false) as overdue,

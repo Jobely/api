@@ -62,8 +62,24 @@ export async function createTestApp(controllers: Type[] = []) {
   const tokens = app.get(TokenService);
   const session = (token: string): Session => ({ token, ctx: tokens.verifyAccess(token) });
 
+  /** « Général », créée avec l'entreprise : une catégorie est obligatoire pour déclarer des heures. */
+  const general = new Map<string, Promise<string>>();
+  const generalId = (s: Session) => {
+    const id = s.ctx.companyId;
+    if (!general.has(id)) {
+      general.set(id, asOwner<{ id: string }>('select id from worktime.work_category where company_id = $1 order by created_at limit 1', [id]).then((r) => r[0].id));
+    }
+    return general.get(id)!;
+  };
+
   return {
     app, http, db, mailer, session,
+
+    /** Déclare ou corrige des heures, avec la catégorie « Général » si le test n'en donne pas. */
+    declareHours: async (s: Session, body: object) =>
+      http.post('/time-entries').set('Authorization', `Bearer ${s.token}`).send({ categoryIds: [await generalId(s)], ...body }),
+    correctHours: async (s: Session, id: string, body: object) =>
+      http.put(`/time-entries/${id}`).set('Authorization', `Bearer ${s.token}`).send({ categoryIds: [await generalId(s)], ...body }),
     get: (path: string, s: Session) => http.get(path).set('Authorization', `Bearer ${s.token}`),
 
     post: (path: string, s: Session, body: object = {}) => http.post(path).set('Authorization', `Bearer ${s.token}`).send(body),

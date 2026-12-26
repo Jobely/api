@@ -26,7 +26,7 @@ describe('Clôture mensuelle des heures', () => {
   const recap = (s: Session, m = month) => t.get(`/time-periods/${m}`, s);
   const close = (s: Session, m = month) => t.post(`/time-periods/${m}/close`, s);
   const reopen = (s: Session, body: object = { reason: 'Oubli d\'une prime de nuit' }) => t.post(`/time-periods/${month}/reopen`, s, body);
-  const declare = (s: Session, body: object = {}) => t.post('/time-entries', s, { date: lastDay, start: '08:00', end: '12:00', ...body });
+  const declare = (s: Session, body: object = {}) => t.declareHours(s, { date: lastDay, start: '08:00', end: '12:00', ...body });
   const declared = async (s: Session, body: object = {}): Promise<string> => {
     const r = await declare(s, body);
     expect(r.status).toBe(201);
@@ -125,7 +125,7 @@ describe('Clôture mensuelle des heures', () => {
     expect(row).toEqual({ m: 240, by: hr.ctx.membershipId, closed_at: null, p: null });
     expect((await act(hr, id, 'request-correction', { reason: 'Fin à 13 h' })).status).toBe(200);
     expect(code(await close(hr))).toEqual([409, 'period_has_pending']);
-    await t.http.put(`/time-entries/${id}`).set('Authorization', `Bearer ${kossi.token}`).send({ date: lastDay, start: '08:00', end: '13:00', version: 1, reason: 'Corrigé' });
+    await t.correctHours(kossi, id, { date: lastDay, start: '08:00', end: '13:00', version: 1, reason: 'Corrigé' });
     await act(hr, id, 'confirm', { version: 2 });
     expect((await close(hr)).body).toMatchObject({ status: 'closed', totalMinutes: 300 });
     const e = await entry(id);

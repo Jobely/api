@@ -27,6 +27,7 @@ export interface Hours {
   breakMinutes: number;
   durationMinutes: number; // calculée par le serveur ; 0 si annulée
   cancelled: boolean;
+  categories: { id: string; name: string }[]; // noms tels qu'ils étaient à la déclaration
   activity: string | null;
   comment: string | null;
 }
@@ -77,7 +78,10 @@ const hoursColumns = sql`
   to_char(v.started_at at time zone v.timezone, 'HH24:MI') as start,
   to_char(v.ended_at at time zone v.timezone, 'HH24:MI') as "end",
   (v.ended_at at time zone v.timezone)::date > (v.started_at at time zone v.timezone)::date as "endsNextDay",
-  v.break_minutes as "breakMinutes", v.worked_minutes as "durationMinutes", v.is_cancellation as cancelled, v.activity, v.comment`;
+  v.break_minutes as "breakMinutes", v.worked_minutes as "durationMinutes", v.is_cancellation as cancelled, v.activity, v.comment,
+  (select coalesce(json_agg(json_build_object('id', c.id, 'name', app.shown_text('work.' || w.code, c.name)) order by c.pos), '[]')
+   from unnest(v.category_ids, v.category_names) with ordinality c (id, name, pos)
+   left join worktime.work_category w on w.id = c.id) as categories`;
 
 const personName = (membership: ReturnType<typeof sql.ref>) =>
   sql`(select p.first_name || ' ' || p.last_name from hr.employee p where p.membership_id = ${membership})`;
@@ -160,8 +164,8 @@ export class TimeEntriesService {
   cancel(ctx: RequestContext, id: string, dto: CancelTimeEntryDto, meta: Meta): Promise<TimeEntryDetail> {
     return this.addToEntry(ctx, id, dto.version, 'time_entry.cancel', meta, async (trx, entry, onBehalf) => {
       await sql`insert into worktime.time_entry_version (company_id, time_entry_id, version_no, started_at, ended_at, timezone, break_minutes,
-          worked_minutes, activity, comment, is_cancellation, submitted_by_membership_id, submitted_on_behalf, change_reason)
-        select company_id, time_entry_id, version_no + 1, started_at, ended_at, timezone, break_minutes, 0, activity, comment, true,
+          worked_minutes, activity, comment, category_ids, is_cancellation, submitted_by_membership_id, submitted_on_behalf, change_reason)
+        select company_id, time_entry_id, version_no + 1, started_at, ended_at, timezone, break_minutes, 0, activity, comment, category_ids, true,
                ${ctx.membershipId}, ${onBehalf}, ${dto.reason}
         from worktime.time_entry_version where time_entry_id = ${id} and version_no = ${entry.version} and not is_cancellation`.execute(trx)
         .then((r) => { if (r.numAffectedRows !== 1n) throw apiError.timeEntryNotEditable(); });
@@ -333,12 +337,12 @@ export class TimeEntriesService {
   /** La base en déduit la durée, l'état et le journal de la déclaration (worktime.apply_time_entry_version). */
   private async addVersion(trx: Trx, ctx: RequestContext, v: {
     id: string; version: number; timezone: string; onBehalf: boolean; startedAt: Date; endedAt: Date; workedMinutes: number;
-    breakMinutes: number; activity?: string; comment?: string; reason?: string;
+    breakMinutes: number; categoryIds: string[]; activity?: string; comment?: string; reason?: string;
   }): Promise<void> {
     await sql`insert into worktime.time_entry_version (company_id, time_entry_id, version_no, started_at, ended_at, timezone, break_minutes,
-        worked_minutes, activity, comment, submitted_by_membership_id, submitted_on_behalf, change_reason)
+        worked_minutes, category_ids, activity, comment, submitted_by_membership_id, submitted_on_behalf, change_reason)
       values (${ctx.companyId}, ${v.id}, ${v.version}, ${v.startedAt}, ${v.endedAt}, ${v.timezone}, ${v.breakMinutes},
-        ${v.workedMinutes}, ${v.activity ?? null}, ${v.comment ?? null}, ${ctx.membershipId}, ${v.onBehalf}, ${v.reason ?? null})`.execute(trx);
+        ${v.workedMinutes}, ${v.categoryIds}::uuid[], ${v.activity ?? null}, ${v.comment ?? null}, ${ctx.membershipId}, ${v.onBehalf}, ${v.reason ?? null})`.execute(trx);
   }
 
   private async entries(trx: Trx, ctx: RequestContext, where: ReturnType<typeof sql>): Promise<(TimeEntry & { employeeId: string })[]> {

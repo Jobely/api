@@ -3,6 +3,7 @@ import { sql } from 'kysely';
 import { writeAudit } from '../audit/audit';
 import { apiError } from '../common/api-error';
 import { fromMinor } from '../common/money';
+import { shownName } from '../common/lang';
 import { mapPgError } from '../common/pg-error';
 import { DbService, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
@@ -33,11 +34,11 @@ export class SubscriptionService {
     return this.run(ctx, async (trx) => {
       const s = (await sql<Record<string, never>>`
         select billing.subscription_state(s.company_id) as state,
-               json_build_object('id', p.id, 'code', p.code, 'name', p.name) as plan,
+               json_build_object('id', p.id, 'code', p.code, 'name', ${shownName('plan', 'p')}) as plan,
                s.trial_ends_at as "trialEndsAt", s.cancel_at_period_end as "cancelAtPeriodEnd",
                last.billing_interval as interval, last.ends_at as "paidUntil", last.grace_ends_at as "graceEndsAt",
                coalesce(billing.renewal_days_left(s.company_id) <= 7, false) as "renewalDue", -- même règle que les rappels
-               (select json_build_object('planId', n.id, 'code', n.code, 'name', n.name, 'startsAt', x.starts_at, 'interval', x.i, 'paid', x.paid)
+               (select json_build_object('planId', n.id, 'code', n.code, 'name', ${shownName('plan', 'n')}, 'startsAt', x.starts_at, 'interval', x.i, 'paid', x.paid)
                   from (select last.plan_id as id, last.billing_interval as i, last.starts_at, true as paid where last.starts_at > now()
                         union all
                         select s.scheduled_plan_id, s.scheduled_interval, last.ends_at, false where s.scheduled_plan_id is not null) x
@@ -61,7 +62,7 @@ export class SubscriptionService {
   plans(ctx: RequestContext) {
     return this.run(ctx, async (trx) => {
       const plans = await sql<{ id: string }>`
-        select p.id, p.code, p.name, p.description, p.id = billing.current_plan(${ctx.companyId}) as "isCurrent",
+        select p.id, p.code, ${shownName('plan', 'p')} as name, p.description, p.id = billing.current_plan(${ctx.companyId}) as "isCurrent",
                (select coalesce(json_object_agg(d.key, coalesce(pe.value, d.default_value) order by d.key), '{}')
                   from billing.entitlement_definition d
                   left join billing.plan_entitlement pe on pe.key = d.key and pe.plan_id = p.id) as entitlements
@@ -144,14 +145,14 @@ export class SubscriptionService {
   /** La RLS limite toujours la lecture à l'entreprise du contexte. */
   private async readInvoices(trx: Trx, filter: ReturnType<typeof sql>) {
     const { rows } = await sql<InvoiceRow>`
-      select i.id, i.invoice_number as number, i.kind, i.plan_name as plan, i.billing_interval as interval,
+      select i.id, i.invoice_number as number, i.kind, app.shown_text('plan.' || p.code, i.plan_name) as plan, i.billing_interval as interval,
              case when i.status = 'open' and i.expires_at <= now() then 'expired' else i.status end as status,
              i.currency, c.minor_digits as digits, i.price_minor::text as price, i.credit_minor::text as credit,
              i.tax_minor::text as tax, i.total_minor::text as total, i.period_start as "periodStart", i.period_end as "periodEnd",
              i.created_at as "createdAt", i.expires_at as "expiresAt", i.paid_at as "paidAt",
              (select a.status from billing.payment_attempt a where a.invoice_id = i.id order by a.created_at desc limit 1) as "lastPayment",
              i.buyer_name as "buyerName", i.buyer_country as "buyerCountry"
-      from billing.invoice i join billing.currency c on c.code = i.currency
+      from billing.invoice i join billing.currency c on c.code = i.currency join billing.plan p on p.id = i.plan_id
       where true ${filter} order by i.created_at desc, i.id limit 100`.execute(trx);
     return rows.map(({ digits, ...i }) => ({
       ...i, price: fromMinor(i.price, digits), credit: fromMinor(i.credit, digits), tax: fromMinor(i.tax, digits), total: fromMinor(i.total, digits),

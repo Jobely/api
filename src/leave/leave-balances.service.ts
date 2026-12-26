@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { sql } from 'kysely';
 import { writeAudit } from '../audit/audit';
 import { apiError } from '../common/api-error';
+import { shownName } from '../common/lang';
 import { mapPgError } from '../common/pg-error';
 import { DbService, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
@@ -68,13 +69,13 @@ export class LeaveBalancesService {
              and (e.membership_id is distinct from ${ctx.membershipId}::uuid or iam.is_owner(${ctx.membershipId})) as can
       from hr.employee e where e.id = ${employeeId}`.execute(trx);
     const balances = await sql<LeaveBalances['balances'][number]>`
-      select lt.id as "typeId", lt.name, coalesce(b.balance, 0)::float8 as days,
+      select lt.id as "typeId", ${shownName('leave', 'lt')} as name, coalesce(b.balance, 0)::float8 as days,
              (coalesce(b.balance, 0) - absence.available_days(${employeeId}, lt.id))::float8 as "pendingDays", lt.days_per_month::float8 as "daysPerMonth"
       from absence.leave_type lt left join absence.leave_balance b on b.leave_type_id = lt.id and b.employee_id = ${employeeId}
-      where lt.requires_balance and lt.is_active order by lt.sort_order, lt.name`.execute(trx);
+      where lt.requires_balance and lt.is_active order by lt.sort_order, 2`.execute(trx);
     const movements = await sql<LeaveBalances['movements'][number]>`
-      select l.id, case when l.is_departure then 'departure' else l.entry_type end as type, lt.name as "typeName", l.quantity::float8 as days,
-             l.effective_on::text as date, case when not l.is_departure then l.reason end as reason,
+      select l.id, case when l.is_departure then 'departure' else l.entry_type end as type, ${shownName('leave', 'lt')} as "typeName", l.quantity::float8 as days,
+             l.effective_on::text as date, case when l.entry_type = 'reversal' then app.shown_text('reason.departure', l.reason) when not l.is_departure then l.reason end as reason,
              (select p.first_name || ' ' || p.last_name from hr.employee p where p.membership_id = l.created_by_membership_id) as by
       from absence.leave_ledger_entry l join absence.leave_type lt on lt.id = l.leave_type_id
       where l.employee_id = ${employeeId} order by l.effective_on desc, l.created_at desc limit ${MAX_MOVEMENTS}`.execute(trx);

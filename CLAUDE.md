@@ -92,6 +92,7 @@ l'application) ; 2. valider, contester, demander une correction, nommer un respo
 Décisions : saisie après coup, sans pointeuse ni géolocalisation ; 16 h max., 31 jours en arrière (sans limite pour les RH et le propriétaire saisissant pour un autre), nuit = fin le lendemain ; correction libre
 avant validation, puis réouverture par le responsable ; annulation = 0 h avec motif ; « correction » = erreur, « contestation » = désaccord ;
 valident le responsable direct, les RH et le propriétaire ; confirmer ses propres heures ou celles qu'on a saisies : propriétaire seulement, tracé dans l'audit ;
+catégories de travail créées par le propriétaire et les RH (« Général » au départ), une à trois par déclaration (obligatoire), note facultative, renommées ou désactivées sans toucher à l'historique ;
 clôture d'un mois terminé par le propriétaire ou les RH, refusée s'il reste des heures non validées ; réouverture par le propriétaire seul, avec motif. Hors module : heures supplémentaires, plannings, calcul de paie.
 La durée et l'historique ne s'écrivent que par l'ajout d'une ligne `worktime.time_entry_version` (déclencheur) ; une période ne change
 que par `worktime.close_month` / `reopen_month`. Prendre `worktime.lock_hours` avant de verrouiller une déclaration (sinon interblocage avec une clôture).
@@ -137,6 +138,8 @@ Identifiant de l'application mobile : `com.jobely.app` (Android et iOS), défini
 Décisions : code à 6 chiffres par e-mail (15 min, 5 essais, usage unique) ; aucune réponse ne révèle si un compte existe ; toutes les sessions sont fermées et la personne est prévenue après un changement ;
 sans e-mail vérifié, seul l'envoi d'invitations **par e-mail** est bloqué (partage du lien, paiement et tout le reste restent ouverts). Demandes écrites par les fonctions `platform.*_password_reset`, `request_email_code` et `confirm_email` seulement ; une nouvelle adresse ne remplace l'ancienne qu'une fois le code saisi ; l'ancienne, si elle était vérifiée, est prévenue sans que la nouvelle soit citée.
 Montants affichés : francs, dirham et dinars toujours après le montant, sinon la langue décide (`src/payroll/pay-labels.ts` et `lib/core/utils/formatters.dart`, à garder identiques).
+
+Textes fournis par Jobely (types d'absence, « Général », formules, motif « Départ ») : enregistrés en français, traduits à la lecture selon `Accept-Language` (`app.shown_text`, `shownName`). Ce que l'entreprise saisit ne se traduit jamais. Ne jamais enregistrer un nom traduit.
 
 **Module sécurité** (branche `feature/securite`, partie de `feature/compte`), 3 lots faits d'un coup, reliés : 1. double authentification (TOTP) et choix de l'entreprise ; 2. règle de l'entreprise ;
 3. appareils, connexions et journal d'audit.

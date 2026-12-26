@@ -3,6 +3,7 @@ import { sql } from 'kysely';
 import { writeAudit } from '../audit/audit';
 import type { PermissionCode } from '../auth/permission.guard';
 import { apiError } from '../common/api-error';
+import { shownName } from '../common/lang';
 import { mapPgError } from '../common/pg-error';
 import { DbService, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
@@ -173,12 +174,12 @@ export class EmployeesService {
                (count(*) filter (where status = 'approved'))::integer as "futureAbsences"
         from absence.departure_cancels(${id}, ${d.left}::date)`.execute(trx);
       const balances = d.seesBalances ? (await sql<{ typeId: string; name: string; days: number }>`
-        select t.id as "typeId", t.name,
+        select t.id as "typeId", ${shownName('leave', 't')} as name,
                (coalesce((select sum(l.quantity) from absence.leave_ledger_entry l
                           where l.employee_id = ${id} and l.leave_type_id = t.id
                             and (l.leave_request_id is null or l.leave_request_id not in (select x.id from absence.departure_cancels(${id}, ${d.left}::date) x))), 0)
                 + coalesce((select c.days from absence.departure_correction(${id}, ${d.left}::date) c where c.leave_type_id = t.id), 0))::float8 as days
-        from absence.leave_type t where t.requires_balance and t.is_active order by t.sort_order, t.name`.execute(trx)).rows : null;
+        from absence.leave_type t where t.requires_balance and t.is_active order by t.sort_order, 2`.execute(trx)).rows : null;
       return { leftOn: leftOn ?? (d.started ? d.left : null), ...counts, balances };
     });
     if (!preview) throw apiError.employeeNotFound();

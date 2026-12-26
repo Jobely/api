@@ -14,6 +14,7 @@ export type PermissionCode =
   | 'employees.create'
   | 'employees.update'
   | 'employees.archive'
+  | 'projects.manage'
   | 'attendance.view'
   | 'attendance.submit'
   | 'attendance.review'

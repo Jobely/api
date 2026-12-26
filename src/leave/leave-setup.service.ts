@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import { sql } from 'kysely';
 import { writeAudit } from '../audit/audit';
 import { apiError } from '../common/api-error';
+import { shownName } from '../common/lang';
 import { mapPgError } from '../common/pg-error';
 import { DbService, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
@@ -121,9 +122,9 @@ export class LeaveSetupService {
   private async load(trx: Trx): Promise<LeaveSettings> {
     const policy = await sql<{ days: number[] }>`select working_days as days from absence.leave_policy`.execute(trx);
     const types = await sql<LeaveTypeSettings>`
-      select id, name, is_paid as "isPaid", requires_balance as "requiresBalance", needs_approval as "needsApproval", overdraw,
+      select t.id, ${shownName('leave', 't')} as name, is_paid as "isPaid", requires_balance as "requiresBalance", needs_approval as "needsApproval", overdraw,
              days_per_month::float8 as "daysPerMonth", max_days_back as "maxDaysBack", is_confidential as "isConfidential", is_active as "isActive"
-      from absence.leave_type order by is_active desc, sort_order, name`.execute(trx);
+      from absence.leave_type t order by is_active desc, sort_order, 2`.execute(trx);
     return { workingDays: policy.rows[0].days, types: types.rows };
   }
 

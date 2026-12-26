@@ -219,10 +219,19 @@ Une session fermée volontairement ne revit pas : renouvellement et fermetures p
 - **Connexions gardées 12 mois** dans `platform.login_event` (migration 041), à part de l'audit : heure, modèle d'appareil, adresse IP. Chacun ne voit que les siennes ; son entreprise n'y a pas accès. Durée à confirmer par le juriste. L'effacement se fait avec celui des notifications.
 - **Journal** (`GET /audit`, droit `audit.view` sur toute l'entreprise) : qui, quoi, quand, pour qui. Le détail enregistré n'est jamais renvoyé, donc aucun montant. Rubriques : `access`, `roles`, `payroll`, `hours`, `leave`, `team`, `subscription`. Une nouvelle action s'ajoute aussi aux libellés de l'application (`audit_labels.dart`) ; sinon elle s'affiche « Autre opération ».
 
+## Textes de départ et langue
+- L'application envoie `Accept-Language` (`en` ou `fr` ; absent ou autre : français). Les noms fournis par Jobely suivent cette langue : types d'absence, activité « Général », formules « Basique » et « Sur mesure » (factures comprises), motif « Départ » écrit au départ d'un collaborateur.
+- Un nom saisi ou modifié par une entreprise s'affiche **tel quel**, dans toutes les langues. Le code de l'élément et son nom de départ intact décident (`app.shown_text`, migration 045).
+- La base garde toujours le français : la traduction se fait à la lecture (`shownName`, `src/common/lang.ts`), jamais à l'enregistrement. Un nouveau texte de départ s'ajoute à `app.default_text`, avec un code et ses deux langues.
+- Deux éléments proposés ne portent jamais le même nom affiché, quelle que soit la langue : créer « Sick leave » à côté de « Maladie » est refusé (409 `leave_type_name_taken` ou `work_category_name_taken`). Redonner à un élément son nom de départ en anglais lui rend son nom de départ.
+- Limite : une annulation dont le motif saisi est exactement « Départ » s'affiche « Departure » en anglais, car rien ne la distingue d'une annulation automatique.
+- Les e-mails restent en français.
+
 ## Heures
 Plan validé en 3 lots : 1. déclarer (fait) ; 2. valider et nommer un responsable (fait) ; 3. clôturer le mois (fait).
 - **Saisie** : jour, début, fin, pause, après coup. Heures locales du fuseau de l'établissement, sinon de l'entreprise. Une fin avant le début est celle du lendemain ; la déclaration reste rattachée au jour de début. Durée calculée par le serveur, changements d'heure compris.
 - **Limites** : 16 h par déclaration, 31 jours en arrière (une correction peut garder un jour plus ancien), sans limite pour les RH et le propriétaire **saisissant pour un autre** (droit `attendance.close_period` sur ce collaborateur), jamais dans le futur, jamais deux déclarations sur la même plage (409 `time_entry_overlap`, garanti par la base même en cas d'envois simultanés).
+- **Catégories de travail** (`categoryIds`, migration 044) : une au moins et trois au plus, choisies dans la liste de l'entreprise, pour déclarer comme pour corriger (une déclaration antérieure aux catégories s'annule sans en choisir) ; `comment` ajoute une note facultative. Le propriétaire et les RH les gèrent (droit `projects.manage` sur toute l'entreprise). Chaque entreprise démarre avec « Général ». Une catégorie se renomme ou se désactive, elle ne se supprime pas : les heures déjà déclarées gardent l'ancien nom. La dernière proposée ne se désactive pas (409 `last_work_category`). Inconnue ou désactivée : 400, règle `categoryNotOffered` ; une correction peut garder celle que la déclaration portait déjà. `activity` (texte libre) reste accepté, mais l'application ne le propose plus.
 - **Corriger** : libre tant que les heures ne sont pas confirmées (409 `time_entry_not_editable` ensuite). `version` est la version affichée ; dépassée : 409 `time_entry_changed`. Répondre à une contestation ou à une demande de correction exige `reason`.
 - **Annuler** : la déclaration passe à 0 h avec un motif et libère sa plage. Rien n'est supprimé.
 - **Pour un autre** (`employeeId`) : exige `attendance.review` sur ce collaborateur (responsable direct, RH, propriétaire) et `reason` ; nom et motif restent visibles, l'opération est auditée. Fiche archivée : refus, la réintégrer d'abord.
@@ -459,10 +468,14 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 | POST | `/invitations/confirm` | Public (page web) : accepte sans ouvrir de session → mot de passe provisoire, ou `password` actuel exigé si le compte existe |
 | POST | `/invitations/accept` | Public : accepte (`password`, `privacyPolicyVersion` lue) et ouvre la session |
 | GET | `/time-entries` | Heures d'un collaborateur (`from`, `to`, 62 jours max., `employeeId` facultatif) → `{ declaredMinutes, items }` (`attendance.view`) |
+| GET | `/work-categories` | Catégories de travail proposées → `{ items }` (`attendance.submit` ou `attendance.review`) |
+| GET | `/work-categories/all` | Toutes, y compris désactivées (`projects.manage`) |
+| POST | `/work-categories` | Ajoute une catégorie (`name`) → `{ items }` ; nom déjà pris : 409 `work_category_name_taken` |
+| PATCH | `/work-categories/:id` | Renomme, désactive ou réactive (`name`, `isActive`) → `{ items }` |
 | GET | `/time-entries/todo` | Accueil : nombre d'heures à contrôler, déclarations auxquelles répondre |
 | GET | `/time-entries/review` | Heures à contrôler (`state` = `pending`) ou renvoyées (`waiting`) → `{ total, items, nextCursor }` |
 | GET | `/time-entries/:id` | Déclaration et historique complet |
-| POST | `/time-entries` | Déclare (`date`, `start`, `end`, `breakMinutes`, `activity`, `comment`) ; `employeeId` et `reason` pour un autre |
+| POST | `/time-entries` | Déclare (`date`, `start`, `end`, `breakMinutes`, `categoryIds`, `comment`) ; `employeeId` et `reason` pour un autre |
 | PUT | `/time-entries/:id` | Corrige : nouvelle version (`version` affichée exigée) |
 | POST | `/time-entries/:id/cancel` | Ramène à 0 h (`version`, `reason`) |
 | POST | `/time-entries/:id/confirm` | Confirme (`version`) ; `attendance.approve` |

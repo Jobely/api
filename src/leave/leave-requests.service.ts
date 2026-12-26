@@ -3,6 +3,7 @@ import { RawBuilder, sql } from 'kysely';
 import { writeAudit } from '../audit/audit';
 import type { PermissionCode } from '../auth/permission.guard';
 import { apiError } from '../common/api-error';
+import { shownName } from '../common/lang';
 import { mapPgError } from '../common/pg-error';
 import { DbService, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
@@ -77,8 +78,8 @@ export class LeaveRequestsService {
 
   async types(ctx: RequestContext): Promise<{ items: LeaveTypeChoice[] }> {
     const { rows } = await this.db.withContext(ctx, (trx) => sql<LeaveTypeChoice>`
-      select id, name, needs_approval as "needsApproval", requires_balance as "requiresBalance", is_paid as "isPaid"
-      from absence.leave_type where is_active order by sort_order, name`.execute(trx));
+      select t.id, ${shownName('leave', 't')} as name, t.needs_approval as "needsApproval", t.requires_balance as "requiresBalance", t.is_paid as "isPaid"
+      from absence.leave_type t where t.is_active order by t.sort_order, 2`.execute(trx));
     return { items: rows };
   }
 
@@ -284,7 +285,7 @@ export class LeaveRequestsService {
   private async items(trx: Trx, ctx: RequestContext, where: ReturnType<typeof sql>, order: ReturnType<typeof sql>): Promise<LeaveItem[]> {
     const { rows } = await sql<LeaveItem>`
       select r.id, json_build_object('id', e.id, 'firstName', e.first_name, 'lastName', e.last_name) as employee,
-             case when k.own or not t.is_confidential or iam.can(${ctx.membershipId}, 'leave.adjust_balance', e.id) then t.name end as "typeName",
+             case when k.own or not t.is_confidential or iam.can(${ctx.membershipId}, 'leave.adjust_balance', e.id) then ${shownName('leave', 't')} end as "typeName",
              r.starts_on::text as start, r.starts_half_day as "startHalf", r.ends_on::text as "end", r.ends_half_day as "endHalf",
              r.quantity::float8 as days, r.status, r.declared, r.comment, k.own,
              r.status = 'pending' and k.review and (not k.own or k.owner) as "canDecide",
@@ -303,7 +304,8 @@ export class LeaveRequestsService {
   private async detail(trx: Trx, ctx: RequestContext, id: string): Promise<LeaveDetail> {
     const [item] = await this.items(trx, ctx, sql`r.id = ${id}`, sql`r.id`);
     const history = await sql<LeaveDetail['history'][number]>`
-      select ev.event_type as type, ev.created_at as at, ev.comment,
+      select ev.event_type as type, ev.created_at as at,
+             case when ev.event_type = 'canceled' then app.shown_text('reason.departure', ev.comment) else ev.comment end as comment,
              (select p.first_name || ' ' || p.last_name from hr.employee p where p.membership_id = ev.actor_membership_id) as by
       from absence.leave_request_event ev where ev.leave_request_id = ${id} order by ev.created_at`.execute(trx);
     const advice = item.canDecide ? (await this.advice(trx, ctx, [id])).get(id)! : null;

@@ -14,10 +14,9 @@ describe('Déclaration des heures', () => {
   afterAll(async () => { await t.app.close(); });
 
   const declare = (s: Session, body: object = {}) =>
-    t.post('/time-entries', s, { date: day(1), start: '08:30', end: '17:00', breakMinutes: 60, ...body });
+    t.declareHours(s, { date: day(1), start: '08:30', end: '17:00', breakMinutes: 60, ...body });
   const correct = (s: Session, id: string, body: object = {}) =>
-    t.http.put(`/time-entries/${id}`).set('Authorization', `Bearer ${s.token}`)
-      .send({ date: day(1), start: '09:00', end: '17:00', breakMinutes: 60, version: 1, ...body });
+    t.correctHours(s, id, { date: day(1), start: '09:00', end: '17:00', breakMinutes: 60, version: 1, ...body });
   const list = (s: Session, query = `from=${day(7)}&to=${day(0)}`) => t.get(`/time-entries?${query}`, s);
   const declared = async (s: Session, body: object = {}) => {
     const r = await declare(s, body);

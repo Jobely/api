@@ -31,6 +31,7 @@ export function mapPgError(e: unknown): unknown {
     case 'JB044': return apiError.conflict('period_not_ended', 'Ce mois n\'est pas terminé.');
     case 'JB045': return apiError.conflict('period_not_closed', 'Ce mois n\'est pas clôturé.');
     case 'JB046': return apiError.permissionDenied();
+    case 'JB047': return apiError.invalidField('categoryIds', 'categoryNotOffered');
     case 'JB050': return apiError.conflict('leave_balance_insufficient', 'Solde de congés insuffisant.');
     case 'JB052': return apiError.conflict('leave_not_actionable', 'Cette demande a déjà été traitée ou ne peut plus être annulée ainsi.');
     case 'JB053': return apiError.invalidField('start', 'leaveTooOld');
@@ -57,6 +58,7 @@ export function mapPgError(e: unknown): unknown {
     case 'price_region_country_pkey': return apiError.conflict('country_in_other_region', 'Un pays de la liste appartient déjà à une autre région.');
     case 'settings_default_region_id_fkey': return apiError.invalidField('defaultRegionId', 'exists');
     case 'time_entry_no_overlap': return apiError.conflict('time_entry_overlap', 'Des heures sont déjà déclarées sur cette plage.');
+    case 'work_category_active_name': return apiError.conflict('work_category_name_taken', 'Une catégorie de travail porte déjà ce nom.');
     case 'leave_request_no_overlap': return apiError.conflict('leave_overlap', 'Une absence existe déjà sur ces dates.');
     case 'leave_event_reason': return apiError.invalidField('reason', 'required');
     case 'leave_type_active_name': return apiError.conflict('leave_type_name_taken', 'Un type d\'absence porte déjà ce nom.');

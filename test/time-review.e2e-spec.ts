@@ -22,13 +22,12 @@ describe('Validation des heures et responsables', () => {
   const appoint = async (employeeId = kossi.employeeId, managerId: string | null = chief.employeeId) =>
     expect((await name(owner, employeeId, managerId)).status).toBe(200);
   const declare = async (s: Session, body: object = {}) => {
-    const r = await t.post('/time-entries', s, { date: day(1), start: '08:30', end: '17:00', breakMinutes: 60, ...body });
+    const r = await t.declareHours(s, { date: day(1), start: '08:30', end: '17:00', breakMinutes: 60, ...body });
     expect(r.status).toBe(201);
     return r.body as { id: string };
   };
   const act = (s: Session, id: string, action: string, body: object = {}) => t.post(`/time-entries/${id}/${action}`, s, { version: 1, ...body });
-  const put = (s: Session, id: string, body: object) => t.http.put(`/time-entries/${id}`).set('Authorization', `Bearer ${s.token}`)
-    .send({ date: day(1), start: '08:30', end: '16:00', breakMinutes: 60, version: 1, ...body });
+  const put = (s: Session, id: string, body: object) => t.correctHours(s, id, { date: day(1), start: '08:30', end: '16:00', breakMinutes: 60, version: 1, ...body });
   const get = async (s: Session, id: string) => (await t.get(`/time-entries/${id}`, s)).body;
   const code = (r: { status: number; body: { code?: string } }) => [r.status, r.body.code];
   const permissions = async (s: Session): Promise<string[]> => (await t.get('/me', s)).body.permissions;

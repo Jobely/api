@@ -55,7 +55,7 @@ describe('Notifications, lot 3 : rappels de l\'entreprise (e2e)', () => {
   const holiday = (date: string) => asOwner(`insert into absence.holiday (company_id, calendar_id, holiday_on, name)
     select company_id, id, $2, 'Fête' from absence.holiday_calendar where company_id = $1`, [owner.ctx.companyId, date]);
   const declare = async (s: Session, date: string, body: object = {}) => {
-    const r = await t.post('/time-entries', s, { date, start: '08:00', end: '12:00', breakMinutes: 0, ...body });
+    const r = await t.declareHours(s, { date, start: '08:00', end: '12:00', breakMinutes: 0, ...body });
     expect([r.status, r.body.code]).toEqual([201, undefined]);
     return r.body as { id: string; version: number };
   };

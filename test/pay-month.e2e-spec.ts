@@ -50,7 +50,7 @@ describe('Paie, lot 2 : préparer et valider le mois (e2e)', () => {
   const validate = (s: Session = owner, ids?: string[], m?: string) => send('validate', s, ids, m);
   /** Heures saisies puis confirmées par le propriétaire. */
   const worked = async (date: string, start = '08:00', end = '16:00', id = staff.employeeId) => {
-    const r = await t.post('/time-entries', owner, { employeeId: id, date, start, end, reason: 'Saisie' });
+    const r = await t.declareHours(owner, { employeeId: id, date, start, end, reason: 'Saisie' });
     expect(r.status).toBe(201);
     expect((await t.post(`/time-entries/${r.body.id}/confirm`, owner, { version: 1 })).status).toBe(200);
   };
@@ -74,7 +74,7 @@ describe('Paie, lot 2 : préparer et valider le mois (e2e)', () => {
 
     it('signale les heures en attente ; le mois en cours et un mois non clôturé n\'empêchent rien', async () => {
       await pay(staff.employeeId, 'hourly', '1000');
-      await t.post('/time-entries', owner, { employeeId: staff.employeeId, date: `${month}-05`, start: '08:00', end: '09:00', reason: 'x' });
+      await t.declareHours(owner, { employeeId: staff.employeeId, date: `${month}-05`, start: '08:00', end: '09:00', reason: 'x' });
       expect((await item()).alerts).toEqual(expect.arrayContaining([{ code: 'no_hours' }, { code: 'hours_pending', count: 1 }]));
       expect((await list(owner, current)).warnings).toEqual(['month_not_ended']);
       expect((await validate()).status).toBe(200);

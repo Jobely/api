@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -19,7 +19,10 @@ class HoursDto {
   @ApiProperty({ example: '08:30' }) @Matches(TIME) start: string;
   @ApiProperty({ example: '17:00' }) @Matches(TIME) end: string;
   @ApiPropertyOptional({ default: 0 }) @IsInt() @Min(0) @Max(960) breakMinutes: number = 0;
-  @ApiPropertyOptional({ description: 'Projet ou activité.' }) @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(120) activity?: string;
+  @ApiProperty({ type: [String], description: 'Catégories de travail de l\'entreprise : une au moins, trois au plus.' })
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(3) @ArrayUnique() @IsUUID(undefined, { each: true }) categoryIds: string[];
+  @ApiPropertyOptional({ description: 'Projet ou activité, en texte libre ; l\'application propose les catégories à la place.' })
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(120) activity?: string;
   @ApiPropertyOptional() @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(1000) comment?: string;
   @ApiPropertyOptional({ description: 'Obligatoire pour saisir au nom d\'un collaborateur ou répondre à une demande.' })
   @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(500) reason?: string;

@@ -92,7 +92,7 @@ describe('Notifications, lot 2 : sur le téléphone (e2e)', () => {
   /** Une réservation d'une minute sépare deux essais : on avance l'horloge. */
   const later = () => asOwner("update platform.push_delivery set next_at = now() - interval '1 second'");
   const disputed = async (start = '08:00', end = '12:00') => { // Kossi déclare, le propriétaire conteste
-    const e = (await t.post('/time-entries', kossi, { date: yesterday, start, end, breakMinutes: 0 })).body;
+    const e = (await t.declareHours(kossi, { date: yesterday, start, end, breakMinutes: 0 })).body;
     expect((await t.post(`/time-entries/${e.id}/contest`, owner, { version: e.version, reason: 'MOTIF-SECRET' })).status).toBe(200);
     return e as { id: string };
   };
@@ -112,7 +112,7 @@ describe('Notifications, lot 2 : sur le téléphone (e2e)', () => {
 
   it('notification regroupée : le téléphone sonne une fois, jusqu\'à sa lecture', async () => {
     const id = await device(owner, fid(), 'en');
-    const declare = (start: string, end: string) => t.post('/time-entries', kossi, { date: yesterday, start, end, breakMinutes: 0 });
+    const declare = (start: string, end: string) => t.declareHours(kossi, { date: yesterday, start, end, breakMinutes: 0 });
     await declare('06:00', '07:00');
     await run();
     await declare('08:00', '09:00');
@@ -226,7 +226,7 @@ describe('Notifications, lot 2 : sur le téléphone (e2e)', () => {
   it('deux instances en même temps : aucun doublon, un seul jeton Google', async () => {
     const before = google.tokens;
     const ids = await Promise.all([device(await t.addMember(owner, 'hr_manager')), device(await t.addMember(owner, 'hr_manager')), device(owner)]);
-    await t.post('/time-entries', kossi, { date: yesterday, start: '08:00', end: '12:00', breakMinutes: 0 });
+    await t.declareHours(kossi, { date: yesterday, start: '08:00', end: '12:00', breakMinutes: 0 });
     await Promise.all([run(), run(), run()]);
     for (const id of ids) expect(to(id)).toHaveLength(1);
     expect(google.tokens - before).toBeLessThanOrEqual(1);

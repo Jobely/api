@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { RawBuilder, sql } from 'kysely';
 import { writeAudit } from '../audit/audit';
 import { apiError } from '../common/api-error';
+import { shownName } from '../common/lang';
 import { mapPgError } from '../common/pg-error';
 import { DbService, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
@@ -122,7 +123,7 @@ export class TimePeriodsService {
   private absences(ctx: RequestContext, first: RawBuilder<unknown>) {
     return sql`
       select json_agg(json_build_object('typeName', x.name, 'isPaid', x.is_paid, 'days', x.days) order by x.sort_order, x.name) as items
-      from (select case when not t.is_confidential or iam.can(${ctx.membershipId}, 'leave.adjust_balance', p.id) then t.name end as name,
+      from (select case when not t.is_confidential or iam.can(${ctx.membershipId}, 'leave.adjust_balance', p.id) then ${shownName('leave', 't')} end as name,
                    t.is_paid, min(t.sort_order) as sort_order,
                    sum(case when r.starts_on >= ${first} and r.ends_on <= b.last then r.quantity
                             else absence.count_days(r.company_id, greatest(r.starts_on, ${first}), least(r.ends_on, b.last),

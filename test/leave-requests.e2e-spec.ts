@@ -193,7 +193,7 @@ describe('Congés : demander, déclarer, décider', () => {
       expect((await approve(hr, id)).status).toBe(200);
 
       const yesterday = { date: ago(1), start: '08:00', end: '12:00' };
-      expect((await t.post('/time-entries', kossi, yesterday)).status).toBe(201);
+      expect((await t.declareHours(kossi, yesterday)).status).toBe(201);
       const sick = { typeId: types['Maladie'], start: ago(1), end: iso(today + DAY) };
       expect((await preview(kossi, sick)).body.issues).toEqual([{ code: 'hours_declared', blocking: false }]);
       expect((await ask(kossi, sick)).status).toBe(201);
