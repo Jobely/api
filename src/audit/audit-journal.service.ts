@@ -8,7 +8,7 @@ import { writeAudit } from './audit';
 
 /** Premier mot du code d'une action → rubrique du journal. Un mot inconnu n'est rangé nulle part, mais reste visible. */
 const CATEGORIES: Record<string, AuditCategory> = {
-  access: 'access', account: 'access', security: 'access',
+  access: 'access', account: 'access', security: 'access', assistant: 'access',
   roles: 'roles',
   payroll: 'payroll', compensation: 'payroll',
   time_entry: 'hours', time_period: 'hours', work_category: 'hours',

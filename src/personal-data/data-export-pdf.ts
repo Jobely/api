@@ -19,6 +19,7 @@ export interface PersonalData {
   requests: { date: string; field: CorrectableField | null; value: string | null; message: string | null; answer: string | null; status: string }[];
   devices: { label: string | null; ip: string | null; at: string }[];
   logins: { at: string; kind: string; label: string | null; ip: string | null }[];
+  assistant: { at: string; mine: boolean; text: string }[];
 }
 
 const lines = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join('\n');
@@ -82,6 +83,10 @@ export function renderExport(data: PersonalData, lang: DocumentLang): Promise<Bu
   table(t.security.devices, t.security.deviceColumns, [0.4, 0.35, 0.25], data.devices, t.security.none, (d) => [d.label ?? t.security.unknown, d.ip ?? '', day(d.at)]);
   table(t.security.logins, t.security.loginColumns, [0.2, 0.25, 0.3, 0.25], data.logins, t.security.none, (l) => [
     day(l.at), t.security.kinds[l.kind] ?? l.kind, l.label ?? t.security.unknown, l.ip ?? '']);
+
+  if (data.assistant.length > 0) {
+    table(t.assistant.title, t.assistant.columns, [0.2, 0.15, 0.65], data.assistant, '', (m) => [day(m.at), m.mine ? t.assistant.me : 'Jobe', m.text]);
+  }
 
   pdf.section(t.more.title);
   pdf.note(t.more.text);

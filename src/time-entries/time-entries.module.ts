@@ -9,5 +9,6 @@ import { WorkCategoriesService } from './work-categories.service';
   imports: [AuthModule],
   controllers: [TimeEntriesController, WorkCategoriesController],
   providers: [TimeEntriesService, WorkCategoriesService],
+  exports: [TimeEntriesService],
 })
 export class TimeEntriesModule {}

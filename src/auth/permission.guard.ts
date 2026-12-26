@@ -33,6 +33,7 @@ export type PermissionCode =
   | 'roles.manage'
   | 'audit.view'
   | 'data_requests.manage'
+  | 'ai.use'
   | 'compensation.configure'
   | 'payroll.estimate.view'
   | 'payroll.validate'

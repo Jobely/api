@@ -11,6 +11,7 @@ interface Labels {
   pay: { title: string; none: string };
   requests: { title: string; none: string; columns: string[]; free: string; erase: string; status: Record<string, string> };
   security: { devices: string; deviceColumns: string[]; logins: string; loginColumns: string[]; none: string; unknown: string; kinds: Record<string, string> };
+  assistant: { title: string; columns: string[]; me: string };
   more: { title: string; text: string };
   footer: string; page: string; of: string;
 }
@@ -31,6 +32,7 @@ export const EXPORT_LABELS: Record<DocumentLang, Labels> = {
       status: { received: 'En attente', in_progress: 'En cours', fulfilled: 'Acceptée', rejected: 'Refusée', withdrawn: 'Retirée' } },
     security: { devices: 'Appareils connectés', deviceColumns: ['Appareil', 'Adresse IP', 'Dernière activité'], logins: 'Connexions des 12 derniers mois', loginColumns: ['Date', 'Événement', 'Appareil', 'Adresse IP'],
       none: 'Aucune connexion enregistrée.', unknown: 'Appareil inconnu', kinds: { login: 'Connexion', password_failed: 'Mot de passe incorrect', code_failed: 'Code incorrect' } },
+    assistant: { title: 'Échanges avec Jobe', columns: ['Date', 'Auteur', 'Message'], me: 'Moi' },
     more: { title: 'Ce qui n\'est pas dans ce document', text: 'Les échanges sur chaque déclaration d\'heures ou d\'absence se lisent dans l\'application. Une paie en préparation n\'y figure pas. Votre mot de passe et vos codes de sécurité ne sont jamais exportés. Pour toute autre donnée, adressez-vous à votre entreprise.' },
     footer: 'Document personnel et confidentiel, produit à votre demande. Jobely n\'en garde aucune copie.', page: 'Page', of: 'sur',
   },
@@ -49,6 +51,7 @@ export const EXPORT_LABELS: Record<DocumentLang, Labels> = {
       status: { received: 'Pending', in_progress: 'In progress', fulfilled: 'Accepted', rejected: 'Declined', withdrawn: 'Withdrawn' } },
     security: { devices: 'Connected devices', deviceColumns: ['Device', 'IP address', 'Last activity'], logins: 'Sign-ins over the last 12 months', loginColumns: ['Date', 'Event', 'Device', 'IP address'],
       none: 'No sign-in recorded.', unknown: 'Unknown device', kinds: { login: 'Sign-in', password_failed: 'Wrong password', code_failed: 'Wrong code' } },
+    assistant: { title: 'Exchanges with Jobe', columns: ['Date', 'Author', 'Message'], me: 'Me' },
     more: { title: 'What this document does not contain', text: 'The exchanges about each hours or absence entry can be read in the app. Pay still being prepared is not included. Your password and security codes are never exported. For any other data, contact your company.' },
     footer: 'Personal and confidential document, produced at your request. Jobely keeps no copy.', page: 'Page', of: 'of',
   },

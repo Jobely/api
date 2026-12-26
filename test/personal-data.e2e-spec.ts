@@ -199,6 +199,11 @@ describe('Mes données : rectification et export', () => {
       await t.addGroup(owner, [kossi.employeeId], [], 'Atelier nord');
       await asked(kossi, { field: 'jobTitle', value: 'Chef maçon' });
 
+      for (const [m, text] of [[kossi, 'Question à Jobe'], [other, 'Question du voisin']] as const) {
+        await asOwner(`with c as (insert into platform.ai_conversation (company_id, membership_id) values ($1, $2) returning company_id, id)
+          insert into platform.ai_message (company_id, conversation_id, role, content) select company_id, id, 'user', $3 from c`, [m.ctx.companyId, m.ctx.membershipId, text]);
+      }
+
       expect((await confirmPassword(kossi)).status).toBe(204);
       const r = await download(kossi);
       expect(r.status).toBe(200);
@@ -206,11 +211,12 @@ describe('Mes données : rectification et export', () => {
       expect(r.headers['cache-control']).toBe('no-store');
       expect(r.headers['content-disposition']).toMatch(/^attachment; filename="mes-donnees-\d{4}-\d{2}-\d{2}\.pdf"$/);
       const text = textOf(r.body);
-      for (const expected of ['Mes données personnelles', 'Mensah', 'Maçon', '1er février 2025', 'Atelier nord', 'Livraison au port', '3 h 30', 'pause 30 min', 'Général', 'Chef maçon', 'Aucune paie validée', 'Connexion']) {
+      for (const expected of ['Mes données personnelles', 'Mensah', 'Maçon', '1er février 2025', 'Atelier nord', 'Livraison au port', '3 h 30', 'pause 30 min', 'Général', 'Chef maçon', 'Aucune paie validée', 'Connexion', 'Échanges avec Jobe', 'Question à Jobe']) {
         expect(text).toContain(expected);
       }
       expect(text).not.toContain('Etranger');
       expect(text).not.toContain('Secret du voisin');
+      expect(text).not.toContain('Question du voisin');
       expect((await audits()).at(-1)).toEqual({ action: 'account.data_exported', details: {} });
 
       const english = textOf((await download(kossi, 'en')).body);

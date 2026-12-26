@@ -22,6 +22,8 @@ export interface AppEnv {
   accountEncryptionKey?: Buffer; // double authentification ; absente : elle ne peut pas être activée, et un compte protégé ne peut pas se connecter (503)
   payrollEncryptionKey?: Buffer; // chiffre les rémunérations ; absente : la paie répond 503
   firebase?: { projectId: string; clientEmail: string; privateKey: KeyObject; messagingUrl: string; tokenUrl: string }; // absent : pas de notification sur le téléphone
+  assistant?: { accountId: string; token: string; model: string; apiUrl: string }; // Jobe (Cloudflare Workers AI) ; absent : 503
+  assistantDailyTotal: number; // messages par jour, toutes entreprises confondues : protège le quota gratuit
   // Facultatifs : sans eux, l'invitation répond 503 au lieu de simuler un envoi.
   invitationUrl?: string; // page web ouverte par l'invité (/invitation/)
   appStoreUrl?: string; // absentes tant que l'application n'est pas publiée : la page le dit
@@ -97,6 +99,19 @@ function firebase(nodeEnv: string): AppEnv['firebase'] {
   return { projectId, clientEmail, privateKey, messagingUrl: test || 'https://fcm.googleapis.com', tokenUrl: test ? `${test}/token` : 'https://oauth2.googleapis.com/token' };
 }
 
+/** Les deux variables vont ensemble. Jamais le jeton dans un message d'erreur. */
+function assistant(nodeEnv: string): Pick<AppEnv, 'assistant' | 'assistantDailyTotal'> {
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
+  const token = process.env.CLOUDFLARE_AI_TOKEN?.trim();
+  const assistantDailyTotal = Number(process.env.ASSISTANT_DAILY_TOTAL || 200);
+  if (!Number.isInteger(assistantDailyTotal) || assistantDailyTotal < 0) throw new Error('ASSISTANT_DAILY_TOTAL doit être un nombre entier.');
+  if (!accountId && !token) return { assistantDailyTotal };
+  if (!accountId || !token) throw new Error('CLOUDFLARE_ACCOUNT_ID et CLOUDFLARE_AI_TOKEN vont ensemble.');
+  if (!/^[0-9a-f]{32}$/.test(accountId)) throw new Error('CLOUDFLARE_ACCOUNT_ID invalide : 32 caractères (chiffres et lettres de a à f).');
+  const apiUrl = (nodeEnv !== 'production' && process.env.CLOUDFLARE_API_URL) || 'https://api.cloudflare.com'; // faux serveur des tests
+  return { assistant: { accountId, token, model: process.env.ASSISTANT_MODEL?.trim() || '@cf/google/gemma-4-26b-a4b-it', apiUrl }, assistantDailyTotal };
+}
+
 function payment(nodeEnv: string): Pick<AppEnv, 'paymentProvider' | 'publicApiUrl' | 'fedapay'> {
   const provider = process.env.PAYMENT_PROVIDER || 'none';
   const publicApiUrl = process.env.PUBLIC_API_URL?.replace(/\/+$/, '') || undefined;
@@ -130,6 +145,7 @@ export function loadEnv(): AppEnv {
     payrollEncryptionKey: process.env.PAYROLL_ENCRYPTION_KEY ? parseEncryptionKey(process.env.PAYROLL_ENCRYPTION_KEY, 'PAYROLL_ENCRYPTION_KEY') : undefined,
     ...payment(nodeEnv),
     firebase: firebase(nodeEnv),
+    ...assistant(nodeEnv),
     invitationUrl: invitationUrl(nodeEnv),
     appStoreUrl: storeUrl('APP_STORE_URL'),
     playStoreUrl: storeUrl('PLAY_STORE_URL'),

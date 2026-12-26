@@ -84,7 +84,11 @@ export class DataExportService {
     const { rows: logins } = await sql<PersonalData['logins'][number]>`
       select ${local('l.occurred_at')} as at, l.kind, l.device_label as label, host(l.ip_address) as ip
       from platform.login_event l where l.user_id = ${ctx.userId} order by l.id desc`.execute(trx);
+    const { rows: assistant } = await sql<PersonalData['assistant'][number]>`
+      select ${local('m.created_at')} as at, m.role = 'user' as mine, m.content as text
+      from platform.ai_message m join platform.ai_conversation c on c.id = m.conversation_id
+      where c.membership_id = ${ctx.membershipId} order by m.seq`.execute(trx);
     const pays = await this.pays.ownHistory(trx, ctx, id);
-    return { employeeId: id, company: person.company, today: person.today, person, account, hours, leaves, balances, movements, pays, requests, devices, logins };
+    return { employeeId: id, company: person.company, today: person.today, person, account, hours, leaves, balances, movements, pays, requests, devices, logins, assistant };
   }
 }

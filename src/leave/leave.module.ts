@@ -8,5 +8,5 @@ import { LeaveRequestsService } from './leave-requests.service';
 import { LeaveSetupService } from './leave-setup.service';
 import { LeaveYearEndService } from './leave-year-end.service';
 
-@Module({ imports: [AuthModule], controllers: [LeaveController, LeaveRequestsController], providers: [LeaveSetupService, LeaveRequestsService, LeaveBalancesService, LeaveYearEndService, LeaveCreditService] })
+@Module({ imports: [AuthModule], controllers: [LeaveController, LeaveRequestsController], providers: [LeaveSetupService, LeaveRequestsService, LeaveBalancesService, LeaveYearEndService, LeaveCreditService], exports: [LeaveRequestsService] })
 export class LeaveModule {}

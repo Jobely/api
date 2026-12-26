@@ -39,6 +39,7 @@ Une ligne par valeur : `NOM=valeur`, sans espace autour de `=`, sans guillemets,
 | `PUBLIC_API_URL` | avec `test` | `http://10.0.2.2:3000` (émulateur Android) |
 | `PAYROLL_ENCRYPTION_KEY` | avec la paie | `openssl rand -base64 32` : chiffre les salaires. **À conserver aussi hors du serveur** : perdue ou changée, les montants enregistrés sont illisibles. Absente : 503 `payroll_not_configured` |
 | `ACCOUNT_ENCRYPTION_KEY` | avec la double authentification | `openssl rand -base64 32` : chiffre les secrets de la double authentification. **À conserver aussi hors du serveur** : perdue ou changée, aucun compte protégé ne peut plus se connecter avant d'être réinitialisé. Absente : 503 `mfa_not_configured` |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_AI_TOKEN` | avec Jobe | Compte Cloudflare gratuit, *Workers AI → Use REST API* : identifiant du compte et jeton limité à Workers AI. Absents : 503 `assistant_not_configured` |
 | `ADMIN_ENCRYPTION_KEY` | facultatif | `openssl rand -base64 32` : active l'espace admin |
 | `BREVO_API_KEY`, `EMAIL_SENDER_ADDRESS` | facultatif | Compte Brevo : invitations par e-mail (sinon, lien à partager) et rappels d'abonnement |
 | `INVITATION_URL` | conseillé | `http://<adresse Wi-Fi de l'ordinateur>:3000/invitation/` (adresse : `ipconfig getifaddr en0`) : s'ouvre sur tout appareil du même Wi-Fi. Elle change avec le réseau : la corriger, relancer `up`, puis inviter de nouveau |
@@ -392,6 +393,18 @@ Désactivés au départ, réglés par le propriétaire ou les RH. Un rappel ne b
 - Tout est décidé par `platform.send_reminders` (une entreprise par transaction, une fois par jour, sans doublon entre instances), appelée toutes les 5 minutes par `src/notifications/team-reminders.service.ts`. Entreprise sans abonnement actif : aucun rappel.
 - **Routes** (`company.settings.manage` ou `attendance.close_period`, pour toute l'entreprise) : `GET` et `PUT /notifications/reminders`. Changement tracé dans l'audit (`reminders.update`).
 
+## Jobe, l'assistant
+Assistant des responsables (`src/assistant`, migration 048). Plan validé en 3 lots : 1. API (fait) ; 2. application (à faire) ; 3. essais réels en français et en anglais, choix du modèle, suivi de la consommation (à faire).
+- **Rôle** : lit et conseille. Il ne valide, ne modifie et n'envoie rien : le modèle ne reçoit aucun outil. Il a pour consigne de ne noter ni classer personne, et de ne pas aider à décider d'une sanction, d'une embauche ou d'une rémunération. Une consigne n'est pas une garantie : ses réponses sont des suggestions à vérifier.
+- **Qui** : droit `ai.use` (propriétaire, administrateur, RH, chefs d'équipe pour leurs groupes), dans toutes les formules (`module.ai`). **Désactivé au départ** : seul le propriétaire l'active (`PUT /assistant/settings`), le journal le garde.
+- **Ce qui est envoyé** (`assistant-facts.ts`) : nombre d'éléments à traiter, heures par mois, par activité et par personne, jours sans déclaration, dates des absences accordées. Seulement ce que la personne voit déjà dans l'application, vérifié pour chaque collaborateur.
+- **Ce qui n'est jamais lu** : rémunérations, types et motifs d'absence, commentaires, coordonnées.
+- **Noms** (`name-mask.ts`) : remplacés par des codes avant l'envoi, dans les chiffres, la question et les messages précédents, puis remis dans la réponse. Adresses e-mail et numéros aussi. **Limite** : un surnom, un nom mal orthographié ou un détail privé tapé dans une question part tel quel ; l'application doit le rappeler.
+- **Limites** : 10 messages par personne et par jour (`ai.daily_messages`, réglable par formule dans l'espace admin ; 429 `assistant_limit_reached`), et 200 par jour pour toutes les entreprises (`ASSISTANT_DAILY_TOTAL` ; 503 `assistant_exhausted`), afin de ne rien payer. Un message est réservé avant l'appel et rendu si le fournisseur ne répond pas (502 `assistant_unavailable`). Le total est commun : une entreprise très active peut l'épuiser pour les autres ; à revoir avec les premiers clients.
+- **Conversation** : visible de son auteur seulement (RLS), effaçable, supprimée après 30 jours. Effacer ne rend pas de messages. Elle figure dans l'export de ses données, jamais dans l'audit ni dans les journaux du serveur.
+- **Fournisseur** : Cloudflare Workers AI (`cloudflare-model.ts`), 10 000 neurones gratuits par jour, renouvelés à minuit UTC ; selon ses conditions, contenu ni conservé ni utilisé pour l'entraînement. Rester sur l'offre *Workers Free* : le dépassement y est refusé, pas facturé. Lieu de traitement non garanti en Europe. **En changer** : écrire une classe `AssistantModel` et la déclarer dans `assistant.module.ts`.
+- La liste « à faire » de `GET /assistant` est calculée sans IA et ne consomme aucun message.
+
 ## Paiement
 - **Page hébergée par le prestataire** : ni l'application ni l'API ne voient un numéro de carte. `POST /subscription/invoices/:id/pay` renvoie l'adresse à ouvrir dans le navigateur ; un double clic ou une reprise rendent la même page.
 - **Activation** : un webhook signé, ou `POST …/refresh` au retour dans l'application, déclenche une **relecture du paiement chez le prestataire**. Seul cet état relu, au montant et dans la devise exacts, règle la facture. Rejeux et appels simultanés sont sans effet.
@@ -421,7 +434,7 @@ Désactivés au départ, réglés par le propriétaire ou les RH. Un rappel ne b
 - `GET /reference/contact` renvoie `CONTACT_EMAIL` ; l'application ouvre la messagerie de l'appareil. Absente : 503 `contact_not_configured`.
 
 ### Mes données
-- **Exporter** (`GET /me/export`) : un PDF lisible, créé à la demande et jamais conservé. Mot de passe confirmé exigé ; l'application le redemande à chaque export. Contenu : compte, fiche, groupes, responsabilités, heures, absences, soldes et mouvements, paies **validées** et versements, ses demandes, appareils et connexions des 12 derniers mois. Absents, et le document le dit : les échanges sur une déclaration ou une absence, et la paie en préparation. Reste possible quand l'abonnement est terminé.
+- **Exporter** (`GET /me/export`) : un PDF lisible, créé à la demande et jamais conservé. Mot de passe confirmé exigé ; l'application le redemande à chaque export. Contenu : compte, fiche, groupes, responsabilités, heures, absences, soldes et mouvements, paies **validées** et versements, ses demandes, appareils et connexions des 12 derniers mois, conversation avec Jobe. Absents, et le document le dit : les échanges sur une déclaration ou une absence, et la paie en préparation. Reste possible quand l'abonnement est terminé.
 - **Rectifier** (`/me/data-requests`) : la personne choisit une information de sa fiche (prénom, nom, fonction, e-mail et téléphone professionnels, matricule, date d'embauche) et donne la bonne valeur, contrôlée comme une modification de fiche. **Accepter corrige la fiche dans la même transaction** ; refuser exige un motif. Pour le reste (heures, absences, paie), demande libre, corrigée à la main puis marquée comme traitée. Une information facultative peut être vidée, jamais le nom.
 - **Traiter** : droit `data_requests.manage` (propriétaire et RH). Personne ne traite sa propre demande, sauf le propriétaire. Une seule demande en attente par information ; la personne peut la retirer. Réponse attendue sous 30 jours (`due_at`), délai à confirmer par le juriste. Collaborateur parti : la correction de sa fiche peut seulement être refusée.
 - Ces règles sont aussi dans la base (migration 047 : RLS, index unique, déclencheur `platform.close_data_request`). L'audit note l'information concernée, jamais sa valeur.
@@ -547,6 +560,9 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 | POST | `/subscription/invoices/:id/pay` | Ouvre la page de paiement → `{ url, expiresAt }` (`subscriptions.manage`) |
 | POST | `/subscription/invoices/:id/refresh` | Relit le paiement chez le prestataire → facture à jour |
 | POST | `/payments/webhooks/:provider` | Notification signée du prestataire |
+| GET | `/assistant` | Jobe : activation, messages restants, à faire, conversation (`ai.use`) |
+| POST, DELETE | `/assistant/messages` | Pose une question (`text`, 1 000 caractères) → question et réponse ; efface sa conversation |
+| PUT | `/assistant/settings` | Active ou désactive Jobe (`enabled`), propriétaire seulement |
 | GET | `/reference/countries` | Public : pays, devise et fuseaux de l'inscription (`lang` = `fr` ou `en`) |
 | GET | `/reference/contact` | Public : adresse de l'équipe Jobely |
 | GET | `/legal/privacy-policy` | Public : politique de confidentialité versionnée (`lang` = `fr` ou `en`) |
