@@ -31,6 +31,7 @@ export class FedaPayProvider extends PaymentProvider {
     if (!this.supportsCurrency(r.currency)) throw new Error(`Devise non prise en charge par FedaPay : ${r.currency}`);
     const created = await this.call('POST', '/transactions', {
       description: r.description, amount: r.amountMinor, currency: { iso: r.currency }, merchant_reference: r.reference,
+      ...(r.returnUrl ? { callback_url: r.returnUrl } : {}), // FedaPay y ajoute « id » et « status », que rien ne lit
     });
     const id = unwrap(created, 'transaction')?.id;
     if (typeof id !== 'number') throw new Error('Réponse FedaPay inattendue (transaction).');

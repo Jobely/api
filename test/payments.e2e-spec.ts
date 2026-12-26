@@ -51,6 +51,17 @@ describe('Offres et paiements', () => {
     expect(result(await pay(i.id))).toEqual([409, 'invoice_not_payable']);
   });
 
+  it('retour sur le site : adresse de la configuration, jamais de la demande ; l\'application n\'en a pas', async () => {
+    const i = await invoice();
+    const web = (body: object) => t.post(`/subscription/invoices/${i.id}/pay`, owner, body);
+    for (const returnTo of ['https://pirate.test', 'app', { url: 'x' }]) expect(result(await web({ returnTo }))).toEqual([400, 'validation_error']);
+    expect((await web({ returnUrl: 'https://pirate.test' })).status).toBe(400);
+    const first = (await web({ returnTo: 'web' })).body.url;
+    expect((await choose(first, 'failed')).text).toContain(`href="https://web.demo.test/subscription/return/${i.id}"`);
+    const second = (await pay(i.id)).body.url; // application : aucune adresse
+    expect((await choose(second, 'succeeded')).text).not.toContain('href');
+  });
+
   it('refus : rien n\'est activé ; un nouvel essai ouvre une nouvelle page', async () => {
     const i = await invoice();
     const first = (await pay(i.id)).body.url;
@@ -196,6 +207,9 @@ describe('Offres et paiements', () => {
     expect(() => env({ NODE_ENV: 'production' })).toThrow('interdit en production');
     expect(() => env({ PAYMENT_PROVIDER: 'inconnu' })).toThrow('inconnu');
     expect(() => env({ PUBLIC_API_URL: '' })).toThrow('PUBLIC_API_URL');
+    for (const v of ['web.test', 'https://web.test/', 'https://web.test/x', 'jobely://web']) expect(() => env({ WEB_APP_URL: v })).toThrow('WEB_APP_URL');
+    expect(() => env({ NODE_ENV: 'production', PAYMENT_PROVIDER: 'none', WEB_APP_URL: 'http://web.test' })).toThrow('WEB_APP_URL');
+    expect(env({ WEB_APP_URL: '' }).webAppUrl).toBeUndefined();
     process.env.PAYMENT_PROVIDER = 'none';
     const off = await createTestApp();
     process.env.PAYMENT_PROVIDER = 'test';

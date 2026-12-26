@@ -10,6 +10,7 @@ process.env.DATABASE_URL ??= 'postgresql://jobly_api:test-password-0123456789-ab
 process.env.THROTTLE_DISABLED = 'true';
 process.env.PAYMENT_PROVIDER ??= 'test';
 process.env.PUBLIC_API_URL ??= 'http://api.demo.test';
+process.env.WEB_APP_URL ??= 'https://web.demo.test';
 process.env.INVITATION_URL ??= 'https://app.demo.test/invitation/';
 process.env.PLAY_STORE_URL ??= 'https://play.google.com/store/apps/details?id=test.jobely';
 process.env.ACCOUNT_ENCRYPTION_KEY ??= Buffer.alloc(32, 5).toString('base64');

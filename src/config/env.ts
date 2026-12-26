@@ -17,6 +17,7 @@ export interface AppEnv {
   automaticTasks: boolean; // non : ni rappel, ni notification, ni crédit de congés (tests, ou contrôle d'une base restaurée)
   paymentProvider: 'none' | 'test' | 'fedapay'; // none : le paiement répond 503
   fedapay?: { secretKey: string; webhookSecret?: string; apiUrl: string };
+  webAppUrl?: string; // site des responsables ; absent : après un paiement, on revient au site soi-même
   publicApiUrl?: string; // adresse de l'API vue du téléphone (page de paiement de test)
   adminEncryptionKey?: Buffer; // absente : l'espace admin est désactivé (503)
   accountEncryptionKey?: Buffer; // double authentification ; absente : elle ne peut pas être activée, et un compte protégé ne peut pas se connecter (503)
@@ -49,6 +50,17 @@ function invitationUrl(nodeEnv: string): string | undefined {
   // Un lien d'application (jobely://) ne s'ouvre pas depuis une messagerie : page web uniquement.
   const allowed = nodeEnv === 'production' ? ['https:'] : ['https:', 'http:'];
   if (!allowed.includes(new URL(v).protocol)) throw new Error(`INVITATION_URL doit être une adresse ${allowed.join(' ou ')}//.`);
+  return v;
+}
+
+/** Origine du site, sans chemin : l'API y ajoute elle-même la page de retour. */
+function webAppUrl(nodeEnv: string): string | undefined {
+  const v = process.env.WEB_APP_URL?.trim() || undefined;
+  if (!v) return undefined;
+  const allowed = nodeEnv === 'production' ? ['https:'] : ['https:', 'http:'];
+  if (!URL.canParse(v) || new URL(v).origin !== v || !allowed.includes(new URL(v).protocol)) {
+    throw new Error(`WEB_APP_URL doit être une adresse ${allowed.join(' ou ')}// sans chemin ni « / » final.`);
+  }
   return v;
 }
 
@@ -147,6 +159,7 @@ export function loadEnv(): AppEnv {
     firebase: firebase(nodeEnv),
     ...assistant(nodeEnv),
     invitationUrl: invitationUrl(nodeEnv),
+    webAppUrl: webAppUrl(nodeEnv),
     appStoreUrl: storeUrl('APP_STORE_URL'),
     playStoreUrl: storeUrl('PLAY_STORE_URL'),
     brevoApiKey: process.env.BREVO_API_KEY || undefined,

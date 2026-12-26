@@ -7,6 +7,7 @@ export interface CheckoutRequest {
   amountMinor: number;
   currency: string;
   description: string;
+  returnUrl?: string; // page ouverte à la fin du paiement ; elle ne prouve rien : seul l'état relu compte
 }
 export interface Checkout { paymentId: string; url: string; expiresAt: Date }
 export interface ProviderPayment { id: string; reference: string; status: 'pending' | 'succeeded' | 'failed'; amountMinor: number; currency: string }

@@ -36,6 +36,7 @@ Une ligne par valeur : `NOM=valeur`, sans espace autour de `=`, sans guillemets,
 | `FEDAPAY_SECRET_KEY` | avec `fedapay` | Compte sur `sandbox.fedapay.com`, menu **API**, clé **secrète** `sk_sandbox…` (jamais la clé publique `pk_…`) |
 | `FEDAPAY_WEBHOOK_SECRET` | vide | Production : tableau de bord FedaPay, *Webhooks* |
 | `CONTACT_EMAIL` | conseillé | Adresse affichée dans « Contacter l'équipe Jobely » |
+| `WEB_APP_URL` | `http://localhost:3001` | Site des responsables : retour après un paiement. En https en production |
 | `PUBLIC_API_URL` | avec `test` | `http://10.0.2.2:3000` (émulateur Android) |
 | `PAYROLL_ENCRYPTION_KEY` | avec la paie | `openssl rand -base64 32` : chiffre les salaires. **À conserver aussi hors du serveur** : perdue ou changée, les montants enregistrés sont illisibles. Absente : 503 `payroll_not_configured` |
 | `ACCOUNT_ENCRYPTION_KEY` | avec la double authentification | `openssl rand -base64 32` : chiffre les secrets de la double authentification. **À conserver aussi hors du serveur** : perdue ou changée, aucun compte protégé ne peut plus se connecter avant d'être réinitialisé. Absente : 503 `mfa_not_configured` |
@@ -425,6 +426,7 @@ Assistant des responsables (`src/assistant`, migration 048). Plan validé en 3 l
 - **Prestataire** (`PAYMENT_PROVIDER`) : `none` (défaut : 503 `payment_not_configured`), `test` (page factice, sans argent, **refusée en production**) ou `fedapay` (choisi le 24/12/2026 pour la première version).
 - **Changer de prestataire** : écrire une classe `PaymentProvider` (ouvrir une page, vérifier un webhook, relire un paiement), l'ajouter dans `payments.module.ts` et ses variables dans `env.ts`. Factures, abonnements, base et application mobile ne changent pas.
 - Avant d'ouvrir une nouvelle page, les tentatives précédentes sont relues : un paiement confirmé tardivement n'est pas demandé deux fois.
+- **Retour sur le site** : `POST …/pay` avec `{ "returnTo": "web" }` donne au prestataire l'adresse `WEB_APP_URL/subscription/return/<facture>`. L'adresse n'est jamais prise dans la demande, et ce que le prestataire y ajoute n'est pas lu. Une page de paiement déjà ouverte garde son premier retour.
 - `PUBLIC_API_URL` : adresse de l'API telle que la voit le téléphone.
 - Codes : `invoice_not_payable`, `payment_in_progress` (409), `payment_provider_unavailable` (502), `invalid_signature` (400).
 

@@ -4,7 +4,7 @@ import { Auth } from '../auth/jwt-auth.guard';
 import { RequirePermission } from '../auth/permission.guard';
 import { UuidPipe } from '../common/uuid.pipe';
 import type { RequestContext } from '../database/request-context';
-import { ChangeSubscriptionDto, QuoteSubscriptionDto } from './dto/subscription.dto';
+import { ChangeSubscriptionDto, PayInvoiceDto, QuoteSubscriptionDto } from './dto/subscription.dto';
 import { PaymentsService } from '../payments/payments.service';
 import { SubscriptionService } from './subscription.service';
 
@@ -39,8 +39,8 @@ export class SubscriptionController {
 
   /** Page de paiement du prestataire, à ouvrir dans le navigateur. */
   @Post('invoices/:id/pay') @HttpCode(200) @CanManage()
-  pay(@Auth() ctx: RequestContext, @Param('id', UuidPipe) id: string, @Ip() ip: string, @Headers('user-agent') userAgent?: string) {
-    return this.payments.pay(ctx, id, { ip, userAgent });
+  pay(@Auth() ctx: RequestContext, @Param('id', UuidPipe) id: string, @Body() dto: PayInvoiceDto, @Ip() ip: string, @Headers('user-agent') userAgent?: string) {
+    return this.payments.pay(ctx, id, { ip, userAgent }, dto?.returnTo);
   }
 
   /** Relit le paiement chez le prestataire puis renvoie la facture à jour. */

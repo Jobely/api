@@ -91,6 +91,12 @@ describe('FedaPay', () => {
     expect(await state()).toBe('active');
   });
 
+  it('retour sur le site : adresse donnée à FedaPay, sans aucun paramètre', async () => {
+    const id = await invoice();
+    await t.post(`/subscription/invoices/${id}/pay`, owner, { returnTo: 'web' });
+    expect(fake.calls[0].body).toMatchObject({ callback_url: `https://web.demo.test/subscription/return/${id}` });
+  });
+
   it('sans webhook (développement local) : la relecture suffit ; refus puis succès de la même transaction', async () => {
     const id = await invoice();
     await pay(id);

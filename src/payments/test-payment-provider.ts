@@ -11,13 +11,13 @@ export class TestPaymentProvider extends PaymentProvider {
   readonly name = 'test';
   readonly methods: readonly PaymentMethod[] = ['card', 'mobile_money'];
   private readonly secret = randomBytes(32);
-  private readonly payments = new Map<string, ProviderPayment & { description: string }>();
+  private readonly payments = new Map<string, ProviderPayment & { description: string; returnUrl?: string }>();
 
   constructor(private readonly publicUrl: string) { super(); }
 
   async createCheckout(r: CheckoutRequest): Promise<Checkout> {
     const id = `test_${randomUUID()}`;
-    this.payments.set(id, { id, reference: r.reference, status: 'pending', amountMinor: r.amountMinor, currency: r.currency, description: r.description });
+    this.payments.set(id, { id, reference: r.reference, status: 'pending', amountMinor: r.amountMinor, currency: r.currency, description: r.description, returnUrl: r.returnUrl });
     return { paymentId: id, url: `${this.publicUrl}/payments/test/${id}`, expiresAt: new Date(Date.now() + 86_400_000) };
   }
 
@@ -29,6 +29,8 @@ export class TestPaymentProvider extends PaymentProvider {
   }
 
   async fetchPayment(id: string) { return this.payments.get(id) ?? null; }
+
+  returnUrl(id: string) { return this.payments.get(id)?.returnUrl; }
 
   /** Choix fait sur la page de test ; renvoie le webhook signé que le prestataire enverrait. */
   complete(id: string, outcome: 'succeeded' | 'failed'): { body: Buffer; headers: IncomingHttpHeaders } | null {

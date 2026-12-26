@@ -40,7 +40,7 @@ export class TestPaymentController {
   async show(@Param('id') id: string) {
     const p = await this.test().fetchPayment(id);
     if (!p) throw apiError.resourceNotFound();
-    if (p.status === 'succeeded') return page('Paiement déjà effectué', '<p>Revenez dans l\'application Jobely.</p>');
+    if (p.status === 'succeeded') return page('Paiement déjà effectué', this.back(id));
     return page('Abonnement Jobely', `<p>Montant : ${p.amountMinor} ${p.currency} (plus petite unité)</p>
       <form method="post" action="/payments/test/${p.id}/succeeded"><button>Simuler un paiement réussi</button></form>
       <form method="post" action="/payments/test/${p.id}/failed"><button class="n">Simuler un refus</button></form>`);
@@ -54,7 +54,13 @@ export class TestPaymentController {
     const webhook = this.test().complete(id, outcome);
     if (!webhook) throw apiError.resourceNotFound();
     await this.payments.handleWebhook('test', webhook.body, webhook.headers); // même chemin qu'un vrai webhook
-    return page(outcome === 'succeeded' ? 'Paiement de test accepté' : 'Paiement de test refusé', '<p>Revenez dans l\'application Jobely.</p>');
+    return page(outcome === 'succeeded' ? 'Paiement de test accepté' : 'Paiement de test refusé', this.back(id));
+  }
+
+  /** L'adresse vient de la configuration et d'un identifiant vérifié : rien à échapper. */
+  private back(id: string): string {
+    const url = this.test().returnUrl(id);
+    return url ? `<p><a href="${url}">Revenir sur Jobely</a></p>` : '<p>Revenez dans l\'application Jobely.</p>';
   }
 
   private test(): TestPaymentProvider {
