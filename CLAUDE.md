@@ -88,10 +88,10 @@ production et `sk_sandbox` ailleurs.
 Politique de confidentialité servie et versionnée par l'API (brouillon à valider par un juriste) : l'invité doit cocher « J'ai lu ». L'écran web de l'espace admin viendra dans un projet séparé.
 
 **Module heures** (branche `feature/pointage`, partie de `feature/abonnements`), plan validé en 3 lots : 1. déclarer (fait, relié à
-l'application) ; 2. valider, contester, demander une correction, nommer un responsable, saisir pour un autre (fait, relié) ; 3. clôture mensuelle (fait, relié).
+l'application) ; 2. valider, contester, demander une correction, nommer les chefs d'équipe, saisir pour un autre (fait, relié) ; 3. clôture mensuelle (fait, relié).
 Décisions : saisie après coup, sans pointeuse ni géolocalisation ; 16 h max., 31 jours en arrière (sans limite pour les RH et le propriétaire saisissant pour un autre), nuit = fin le lendemain ; correction libre
-avant validation, puis réouverture par le responsable ; annulation = 0 h avec motif ; « correction » = erreur, « contestation » = désaccord ;
-valident le responsable direct, les RH et le propriétaire ; confirmer ses propres heures ou celles qu'on a saisies : propriétaire seulement, tracé dans l'audit ;
+avant validation, puis réouverture par le chef d'équipe ; annulation = 0 h avec motif ; « correction » = erreur, « contestation » = désaccord ;
+valident les chefs d'équipe, les RH et le propriétaire ; confirmer ses propres heures ou celles qu'on a saisies : propriétaire seulement, tracé dans l'audit ;
 catégories de travail créées par le propriétaire et les RH (« Général » au départ), une à trois par déclaration (obligatoire), note facultative, renommées ou désactivées sans toucher à l'historique ;
 clôture d'un mois terminé par le propriétaire ou les RH, refusée s'il reste des heures non validées ; réouverture par le propriétaire seul, avec motif. Hors module : heures supplémentaires, plannings, calcul de paie.
 La durée et l'historique ne s'écrivent que par l'ajout d'une ligne `worktime.time_entry_version` (déclencheur) ; une période ne change
@@ -102,11 +102,17 @@ Le rôle `team_leader` est posé et retiré par `src/employees/reporting-line.ts
 (fait, relié) ; 2. demander (congés, permissions, maladie déclarée sans justificatif), valider, absences de l'équipe (fait, relié) ; 3. fin d'année, départs,
 récapitulatif du mois (fait, relié).
 Principe voulu par l'utilisateur : **Jobely conseille et avertit, l'entreprise décide**. Toute nouvelle règle de congés est un réglage, pas un blocage.
-Décisions : solde insuffisant = avertissement par défaut ; collègue déjà absent = signalé sans bloquer ; responsable direct, RH ou propriétaire valident en une étape ;
-le responsable ne voit pas un type confidentiel ; report sans perte automatique (maximum possible, décidé à la main) ; aucun envoi de justificatif ; 2,5 jours par mois au Togo, à confirmer, en base.
+Décisions : solde insuffisant = avertissement par défaut ; collègue déjà absent = signalé sans bloquer ; chef d'équipe, RH ou propriétaire valident en une étape ;
+le chef d'équipe ne voit pas un type confidentiel ; report sans perte automatique (maximum possible, décidé à la main) ; aucun envoi de justificatif ; 2,5 jours par mois au Togo, à confirmer, en base.
 Le solde ne change que par l'ajout d'une ligne `absence.leave_ledger_entry` ; les crédits ne s'écrivent que par `absence.credit_leave`,
 les demandes que par `absence.submit_leave` / `decide_leave` / `cancel_leave`, les retraits de fin d'année que par `absence.limit_carry_over`,
 le solde d'un départ que par le déclencheur `absence.settle_departure` (à l'archivage). Verrouiller la fiche `hr.employee` avant une demande (sinon interblocage avec un départ). Codes SQL : JB05x. Pas encore de permission en heures.
+
+**Groupes et responsabilités** (migration 046, fait, relié). Décisions validées : les groupes remplacent le responsable direct ; un groupe a une ou plusieurs personnes et un ou
+plusieurs chefs d'équipe, une personne peut être dans plusieurs groupes, le premier chef qui valide suffit ; l'entreprise crée ses types de responsabilité en cochant des droits
+(heures, absences, fiches, activités, inviter), jamais les salaires ni la paie ; un type désactivé suspend aussitôt les droits de ceux qui le portent, rendus à la réactivation, après un
+avertissement qui les nomme ; le propriétaire garde tout. « Activités » et « inviter » : toute l'entreprise seulement. Nouveau droit à cocher : `iam.tickable_rights()`, le code de
+`src/roles` et `RoleRight` dans l'application. Destinataires d'une demande : `platform.reviewers_for`. Un type ou un groupe se désactive ou se ferme, il ne se supprime pas.
 
 **Module paie** (branche `feature/paie`, partie de `feature/conges`), plan validé en 4 lots : 1. responsabilités et rémunérations (fait, relié) ; 2. préparer et
 valider le mois (fait, relié) ; 3. cotisations (fait, relié) ; 4. versements, récapitulatif PDF, export comptable (fait, relié).
@@ -164,7 +170,7 @@ nouvelle demande ou session à annuler après un retour en arrière : `backup/af
 1. ~~Valider le déploiement Railway et relier `Jobely/api`~~ : fait.
 2. ~~Module **employés**~~ : fait, à fusionner avec les abonnements (sinon une entreprise bloquée ne peut pas s'abonner).
 3. **Abonnements/paiements** (4 lots faits ; prestataire définitif à choisir), puis heures (3 lots faits), puis congés (3 lots faits), puis paie (4 lots faits), puis notifications (3 lots faits), puis compte (3 lots faits), puis sécurité (3 lots faits).
-4. App Flutter (branche `feature/api` de `Jobely/mobile`) : inscription, connexion, abonnement, paiement, invitations, heures (déclaration, contrôle, clôture), responsables, congés, responsabilités, rémunérations, paie du mois, cotisations, versements et documents, notifications, préférences et rappels, mot de passe oublié, vérification et changement de l'e-mail, double authentification, appareils, journal d'audit reliés ;
+4. App Flutter (branche `feature/api` de `Jobely/mobile`) : inscription, connexion, abonnement, paiement, invitations, heures (déclaration, contrôle, clôture), groupes et chefs d'équipe, congés, responsabilités, rémunérations, paie du mois, cotisations, versements et documents, notifications, préférences et rappels, mot de passe oublié, vérification et changement de l'e-mail, double authentification, appareils, journal d'audit reliés ;
    chaque nouveau module d'API est à y relier (codes d'erreur stables : `invalid_credentials`,
    `rate_limited`, `email_unavailable`, `session_revoked`, `validation_error`… à mapper sur `AppFailureType`).
 

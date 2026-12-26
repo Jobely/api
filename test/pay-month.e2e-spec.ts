@@ -274,7 +274,7 @@ describe('Paie, lot 2 : préparer et valider le mois (e2e)', () => {
     it('collaborateur, RH et responsable d\'équipe : aucun accès ; le responsable paie prépare sans valider', async () => {
       await pay(staff.employeeId, 'monthly_salary', '150000');
       const hr = await t.addMember(owner, 'hr_manager');
-      const leader = await t.addMember(owner, 'team_leader');
+      const leader = await t.addLeader(owner);
       const { version } = await item();
       const seen = { items: [{ employeeId: staff.employeeId, version }] };
       for (const s of [staff, hr, leader]) {

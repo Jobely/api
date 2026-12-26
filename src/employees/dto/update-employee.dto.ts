@@ -1,6 +1,6 @@
-import { ApiProperty, ApiPropertyOptional, OmitType, PartialType } from '@nestjs/swagger';
+import { ApiPropertyOptional, OmitType, PartialType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsISO8601, IsOptional, IsString, IsUUID, Matches, MaxLength, MinLength, ValidateIf } from 'class-validator';
+import { IsISO8601, IsOptional, IsString, Matches, MaxLength, MinLength, ValidateIf } from 'class-validator';
 import { CreateEmployeeDto } from './create-employee.dto';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -10,11 +10,6 @@ const provided = (_: unknown, value: unknown) => value !== undefined;
 export class UpdateEmployeeDto extends PartialType(OmitType(CreateEmployeeDto, ['firstName', 'lastName'] as const)) {
   @ApiPropertyOptional() @ValidateIf(provided) @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) firstName?: string;
   @ApiPropertyOptional() @ValidateIf(provided) @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) lastName?: string;
-}
-
-export class SetManagerDto {
-  @ApiProperty({ nullable: true, type: String, description: 'Collaborateur ayant un compte ; null : aucun responsable.' })
-  @ValidateIf((o: SetManagerDto) => o.managerId !== null) @IsUUID() managerId: string | null;
 }
 
 /** Aussi pour l'aperçu d'un départ. */

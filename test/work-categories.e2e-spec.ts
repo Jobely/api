@@ -77,7 +77,7 @@ describe('Catégories de travail', () => {
 
   it('un collaborateur ou un responsable choisit, sans rien régler', async () => {
     const [general] = await offered(kossi);
-    for (const s of [kossi, await t.addMember(owner, 'team_leader'), await t.addMember(owner, 'department_manager')]) {
+    for (const s of [kossi, await t.addLeader(owner), await t.addMember(owner, 'department_manager')]) {
       expect((await t.get('/work-categories', s)).status).toBe(200);
       expect((await t.get('/work-categories/all', s)).status).toBe(403);
       expect((await t.post('/work-categories', s, { name: 'X' })).status).toBe(403);

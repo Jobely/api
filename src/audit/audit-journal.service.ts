@@ -13,7 +13,7 @@ const CATEGORIES: Record<string, AuditCategory> = {
   payroll: 'payroll', compensation: 'payroll',
   time_entry: 'hours', time_period: 'hours', work_category: 'hours',
   leave: 'leave',
-  employee: 'team', invitation: 'team', reminders: 'team',
+  employee: 'team', group: 'team', invitation: 'team', reminders: 'team',
   payment: 'subscription', subscription: 'subscription', company: 'subscription',
 };
 

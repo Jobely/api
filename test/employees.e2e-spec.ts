@@ -72,7 +72,7 @@ describe('Employés : liste et fiche', () => {
     expect(r.status).toBe(200);
     expect(r.body).toEqual({
       id, firstName: 'Afi', lastName: 'Lawson', jobTitle: null, status: 'active', employeeNumber: null, workEmail: null,
-      workPhone: null, hiredOn: '2026-01-31', leftOn: null, hasAccount: false, manager: null, establishment: null,
+      workPhone: null, hiredOn: '2026-01-31', leftOn: null, hasAccount: false, groups: [], establishment: null,
       department: { id: departmentId, name: 'Atelier bois' },
     });
   });

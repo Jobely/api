@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { sql } from 'kysely';
 import { apiError } from '../common/api-error';
+import { shownName } from '../common/lang';
 import { DbService, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
 import type { ListNotificationsDto } from './dto/notification.dto';
@@ -17,6 +18,8 @@ export interface NotificationItem {
   person: { id: string; firstName: string; lastName: string } | null;
   subjectId: string | null;
   data: NotificationData;
+  /** Responsabilités dont il est question (`data.roles`), dans la langue du lecteur. */
+  roleNames: string[];
 }
 
 /** Ses propres notifications : la base ne laisse pas lire celles des autres. Le texte est écrit par l'application. */
@@ -29,6 +32,8 @@ export class NotificationsService {
       const after = q.cursor ? sql`and (n.created_at, n.id) < (select c.created_at, c.id from platform.notification c where c.id = ${q.cursor})` : sql``;
       const { rows } = await sql<NotificationItem>`
         select n.id, n.kind, n.created_at as at, n.read_at is not null as read, n.occurrences as count, n.subject_id as "subjectId", n.payload as data,
+               array(select ${shownName('role', 'r')} from jsonb_array_elements_text(n.payload->'roles') with ordinality as p (code, pos)
+                     join iam.role r on r.code = p.code order by p.pos) as "roleNames",
                case when e.id is not null then json_build_object('id', e.id, 'firstName', e.first_name, 'lastName', e.last_name) end as person
         from platform.notification n left join hr.employee e on e.id = n.employee_id
         where ${q.unread ? sql`n.read_at is null` : sql`true`} ${after}

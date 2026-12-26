@@ -47,13 +47,8 @@ describe('Congés : demander, déclarer, décider', () => {
   const paid = async (s: Session = kossi) => (await t.get('/leave/balances', s)).body.balances[0] as { days: number; pendingDays: number };
   const setType = (name: string, b: object) => t.patch(`/leave/types/${types[name]}`, owner, b);
   const credit = (days: number) => t.post('/leave/balances/adjust', hr, { employeeId: kossi.employeeId, typeId: types['Congé payé'], days, reason: 'Solde de départ' });
-  /** Kossi rapporte directement à ce responsable. */
-  const leader = async (): Promise<Member> => {
-    const m = await t.addMember(owner, 'employee');
-    const r = await t.http.put(`/employees/${kossi.employeeId}/manager`).set('Authorization', `Bearer ${owner.token}`).send({ managerId: m.employeeId });
-    expect(r.status).toBe(200);
-    return m;
-  };
+  /** Chef d'une équipe dont Kossi fait partie. */
+  const leader = (): Promise<Member> => t.addLeader(owner, [kossi.employeeId]);
   const audits = (action: string) => asOwner<{ details: Record<string, unknown> }>(
     'select details from audit.audit_log where company_id = $1 and action = $2 order by id', [owner.ctx.companyId, action]);
 
@@ -299,7 +294,7 @@ describe('Congés : demander, déclarer, décider', () => {
       const id = await asked();
       const colleague = await t.addMember(owner, 'employee');
       const admin = await t.addMember(owner, 'company_admin');
-      const otherBoss = await t.addMember(owner, 'team_leader');
+      const otherBoss = await t.addLeader(owner);
       for (const s of [colleague, admin, otherBoss]) {
         expect((await t.get(`/leave/requests/${id}`, s)).status).toBe(404);
         expect((await t.get(`/leave/requests?employeeId=${kossi.employeeId}`, s)).status).toBe(404);

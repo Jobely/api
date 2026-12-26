@@ -228,19 +228,19 @@ Une session fermée volontairement ne revit pas : renouvellement et fermetures p
 - Les e-mails restent en français.
 
 ## Heures
-Plan validé en 3 lots : 1. déclarer (fait) ; 2. valider et nommer un responsable (fait) ; 3. clôturer le mois (fait).
+Plan validé en 3 lots : 1. déclarer (fait) ; 2. valider et nommer les chefs d'équipe (fait) ; 3. clôturer le mois (fait).
 - **Saisie** : jour, début, fin, pause, après coup. Heures locales du fuseau de l'établissement, sinon de l'entreprise. Une fin avant le début est celle du lendemain ; la déclaration reste rattachée au jour de début. Durée calculée par le serveur, changements d'heure compris.
 - **Limites** : 16 h par déclaration, 31 jours en arrière (une correction peut garder un jour plus ancien), sans limite pour les RH et le propriétaire **saisissant pour un autre** (droit `attendance.close_period` sur ce collaborateur), jamais dans le futur, jamais deux déclarations sur la même plage (409 `time_entry_overlap`, garanti par la base même en cas d'envois simultanés).
 - **Catégories de travail** (`categoryIds`, migration 044) : une au moins et trois au plus, choisies dans la liste de l'entreprise, pour déclarer comme pour corriger (une déclaration antérieure aux catégories s'annule sans en choisir) ; `comment` ajoute une note facultative. Le propriétaire et les RH les gèrent (droit `projects.manage` sur toute l'entreprise). Chaque entreprise démarre avec « Général ». Une catégorie se renomme ou se désactive, elle ne se supprime pas : les heures déjà déclarées gardent l'ancien nom. La dernière proposée ne se désactive pas (409 `last_work_category`). Inconnue ou désactivée : 400, règle `categoryNotOffered` ; une correction peut garder celle que la déclaration portait déjà. `activity` (texte libre) reste accepté, mais l'application ne le propose plus.
 - **Corriger** : libre tant que les heures ne sont pas confirmées (409 `time_entry_not_editable` ensuite). `version` est la version affichée ; dépassée : 409 `time_entry_changed`. Répondre à une contestation ou à une demande de correction exige `reason`.
 - **Annuler** : la déclaration passe à 0 h avec un motif et libère sa plage. Rien n'est supprimé.
-- **Pour un autre** (`employeeId`) : exige `attendance.review` sur ce collaborateur (responsable direct, RH, propriétaire) et `reason` ; nom et motif restent visibles, l'opération est auditée. Fiche archivée : refus, la réintégrer d'abord.
+- **Pour un autre** (`employeeId`) : exige `attendance.review` sur ce collaborateur (chef d'équipe, RH, propriétaire, ou responsabilité créée par l'entreprise) et `reason` ; nom et motif restent visibles, l'opération est auditée. Fiche archivée : refus, la réintégrer d'abord.
 - **Mois clôturé** : ni ajout, ni modification, ni déplacement (409 `period_closed`).
 - **Garanti par la base** (migration 024) : l'API ajoute une version (`worktime.time_entry_version`) ; un déclencheur en déduit durée, plage, état et journal. `jobly_api` ne peut ni supprimer une déclaration, ni réécrire une durée, ni écrire dans les périodes.
 - Non couvert, à cadrer avec la paie : heures supplémentaires, plannings.
 
 ### Contrôle
-- **Qui** : responsable direct, RH et propriétaire. Personne ne contrôle ses propres heures ni ne confirme celles qu'il a saisies pour un autre (403 `self_review_forbidden`), **sauf le propriétaire** ; l'audit garde alors `time_entry.self_confirm`.
+- **Qui** : chefs d'équipe de ses groupes, RH, propriétaire et toute responsabilité qui donne ce droit. Personne ne contrôle ses propres heures ni ne confirme celles qu'il a saisies pour un autre (403 `self_review_forbidden`), **sauf le propriétaire** ; l'audit garde alors `time_entry.self_confirm`.
 - **Confirmer** retient la durée (`validated_minutes`). **Demander une correction** signale une erreur : le collaborateur corrige. **Contester** exprime un désaccord : il corrige ou **maintient** ses heures, qui reviennent au contrôle. Le motif est obligatoire partout sauf pour confirmer.
 - **Rouvrir** des heures confirmées = demander une correction ou contester ; la durée retenue est effacée jusqu'à la confirmation suivante.
 - `own`, `editable`, `canConfirm` et `canContest` sont calculés par le serveur : l'application n'affiche que les actions possibles.
@@ -255,9 +255,11 @@ Plan validé en 3 lots : 1. déclarer (fait) ; 2. valider et nommer un responsab
 - **Garanti par la base** (migration 026) : `worktime.close_month` et `worktime.reopen_month` sont les seuls chemins. Une clôture attend les saisies en cours, et inversement (`worktime.lock_hours`, à prendre avant de verrouiller une déclaration).
 - À prévoir avec la paie : interdire la réouverture d'un mois déjà payé.
 
-### Responsable direct
-- `PUT /employees/:id/manager` donne le rôle système `team_leader`, limité aux collaborateurs directs, et le retire quand la personne n'en a plus. L'historique (`org.reporting_line`) est conservé.
-- Refus : fiche sans compte (`manager_without_account`), boucle hiérarchique (`manager_cycle`), se nommer responsable sans avoir déjà le droit de contrôler. Archiver un responsable libère ses collaborateurs ; le réintégrer ne lui rend pas ce rôle.
+### Groupes et chefs d'équipe
+- Un **groupe** (`org.team`) réunit une ou plusieurs personnes et a zéro, un ou plusieurs **chefs d'équipe** ayant un compte. Une personne peut être dans plusieurs groupes ; le premier chef qui valide suffit. `organization.manage` (propriétaire, administrateur, RH).
+- `team_leader` ne vaut que sur des groupes (`iam.employee_role`, portée groupe). Un chef peut faire partie de son groupe, mais ne contrôle jamais ses propres heures. Groupe sans chef : les RH et le propriétaire valident.
+- Refus : `leader_without_account`, `group_name_taken`, se nommer chef sans avoir déjà le droit de contrôler. Fermer un groupe arrête aussitôt les droits donnés dessus, sans toucher à ce qui est validé. Archiver une personne la retire de ses groupes et de ses responsabilités ; la réintégrer ne les lui rend pas.
+- La migration 046 a converti chaque responsable direct en groupe « Équipe de Prénom Nom » ; `org.reporting_line` ne garde que l'historique.
 
 ## Congés et absences
 Plan validé en 3 lots : 1. types, jours fériés, soldes (fait) ; 2. demander, déclarer, valider (fait) ; 3. fin d'année, départs, récapitulatif du mois (fait).
@@ -265,17 +267,17 @@ Plan validé en 3 lots : 1. types, jours fériés, soldes (fait) ; 2. demander, 
 **Principe : Jobely propose et avertit, l'entreprise décide.** Ce qui pourrait être une interdiction est un réglage par type d'absence.
 
 - **Point de départ** créé avec chaque entreprise (`absence.seed_company`), entièrement modifiable : congé payé, permission, maladie, événement familial, congé sans solde, maternité, paternité. Un type se désactive, il ne se supprime pas.
-- **Réglages d'un type** : payé ou non, accord demandé ou **simple déclaration** (maladie : déclaration, sans justificatif), déduit d'un solde, solde insuffisant (`warn` par défaut, ou `block`), jours acquis par mois, déclaration dans le passé (`maxDaysBack` : 0 = à partir du jour même, `null` = sans limite), type masqué au responsable.
+- **Réglages d'un type** : payé ou non, accord demandé ou **simple déclaration** (maladie : déclaration, sans justificatif), déduit d'un solde, solde insuffisant (`warn` par défaut, ou `block`), jours acquis par mois, déclaration dans le passé (`maxDaysBack` : 0 = à partir du jour même, `null` = sans limite), type masqué au chef d'équipe.
 - **Jours décomptés** : lundi à samedi par défaut. **Jours fériés** : saisis par l'entreprise, aucune liste préremplie.
 - **Solde** = somme de mouvements jamais modifiés (`absence.leave_ledger_entry`). Solde de départ et corrections : RH ou propriétaire, motif obligatoire visible par l'intéressé, audit. Nul ne corrige le sien, sauf le propriétaire (tracé). Un solde négatif est permis.
 - **Crédit mensuel** (`absence.credit_leave`, toutes les heures, rôle `jobly_scheduler`) : à la fin du mois, à l'heure de l'entreprise, une seule fois par personne et par mois, avec rattrapage après une panne. Arrivée en cours de mois : au prorata, arrondi à la demi-journée. Il commence avec le mois où le taux est fixé, sans rétroactivité ; seules les fiches non archivées au moment du crédit sont créditées. Une absence non payée ne réduit pas le crédit : à corriger à la main.
 - **Taux proposé** par pays en base (`absence.country_default`) : Togo 2,5 jours, **à faire confirmer par un juriste ou un comptable**. Autre pays : aucun crédit tant que l'entreprise n'a pas saisi de taux.
 - **Droits** : l'organisation demande `leave.manage_types` sur **toute l'entreprise** ; les soldes d'un autre, `leave.adjust_balance` sur ce collaborateur (sinon 404, tentative auditée). Codes : 409 `leave_type_name_taken`, `holiday_exists`, `own_balance_forbidden`, `year_not_ended`.
 - **Demander** (`POST /leave/requests`) : un jour, plusieurs ou une demi-journée ; pas encore de permission de quelques heures. L'aperçu renvoie les jours décomptés, le solde et les problèmes ; seuls ceux marqués `blocking` empêchent l'envoi : aucun jour décompté, délai dépassé, deux absences de la même personne aux mêmes dates, solde insuffisant si l'entreprise l'a choisi. Heures déjà déclarées ou solde négatif : simple avertissement.
-- **Accordée d'emblée** : une simple déclaration, une absence saisie pour un autre par qui peut l'accorder (motif obligatoire, audit), celle du propriétaire (audit). Le responsable direct suit le délai du type ; les RH et le propriétaire non.
-- **Décider** : responsable direct, RH ou propriétaire, en une étape ; refus motivé. Ils voient les collègues absents ou en demande aux mêmes dates et un solde insuffisant, sans être bloqués. Nul ne décide des siennes, sauf le propriétaire.
-- **Revenir en arrière** : retrait libre avant l'accord ; ensuite le responsable, les RH ou le propriétaire annulent avec un motif et les jours sont rendus. L'auteur d'une simple déclaration peut l'annuler lui-même, avec un motif.
-- **Confidentialité** : le type masqué n'est visible que de l'intéressé, des RH et du propriétaire ; le responsable voit « absence », les dates et le message. Un collaborateur ne voit pas les absences de ses collègues.
+- **Accordée d'emblée** : une simple déclaration, une absence saisie pour un autre par qui peut l'accorder (motif obligatoire, audit), celle du propriétaire (audit). Le chef d'équipe suit le délai du type ; les RH et le propriétaire non.
+- **Décider** : chef d'équipe, RH ou propriétaire, en une étape ; refus motivé. Ils voient les collègues absents ou en demande aux mêmes dates et un solde insuffisant, sans être bloqués. Nul ne décide des siennes, sauf le propriétaire.
+- **Revenir en arrière** : retrait libre avant l'accord ; ensuite le chef d'équipe, les RH ou le propriétaire annulent avec un motif et les jours sont rendus. L'auteur d'une simple déclaration peut l'annuler lui-même, avec un motif.
+- **Confidentialité** : le type masqué n'est visible que de l'intéressé, des RH et du propriétaire ; le chef d'équipe voit « absence », les dates et le message. Un collaborateur ne voit pas les absences de ses collègues.
 - **Écriture** : une demande ne change que par `absence.submit_leave`, `decide_leave` et `cancel_leave` ; chaque étape est conservée dans `absence.leave_request_event`. Codes : 409 `leave_overlap`, `leave_balance_insufficient`, `leave_not_actionable`, `own_leave_forbidden`.
 - **Fin d'année** : tout solde est reporté d'office, sans écriture ni tâche automatique. Les RH ou le propriétaire peuvent fixer un maximum et choisir à qui il s'applique (`absence.limit_carry_over`, motif visible, audit) ; seulement une fois l'année finie et décembre crédité, sans jamais retirer plus que le solde actuel. La légalité d'un tel retrait est **à vérifier par l'entreprise**.
 - **Départ** (archivage) : la base solde les congés dans la même transaction (`absence.settle_departure`, déclencheur sur `hr.employee`) : dernier mois au prorata, crédit reçu pour des jours d'après le départ retiré, demandes en attente et absences suivantes annulées, jours rendus. `GET /employees/:id/departure` montre le résultat avant. Le solde final reste corrigeable, par exemple une fois payé. Réintégration le mois même : le solde d'avant revient ; plus tard, le solde de départ reste. Les absences annulées ne reviennent pas.
@@ -286,7 +288,9 @@ Plan validé en 3 lots : 1. types, jours fériés, soldes (fait) ; 2. demander, 
 Principe : Jobely prépare et calcule, une personne autorisée valide, **l'entreprise paie elle-même**. Rien n'est imposé : une entreprise sans salarié ou avec des bénévoles laisse les rémunérations vides.
 
 ### Responsabilités
-- Le propriétaire (`roles.assign`) confie à un collaborateur ayant un compte : **RH** (`hr_manager`, sans les salaires), **paie** (`payroll_manager`) ou **finance** (`finance_manager`, qui gère aussi l'abonnement). Effet immédiat, audit. On ne donne pas un droit qu'on n'a pas ; `team_leader` reste lié au responsable direct.
+- Le propriétaire (`roles.assign`) confie à un collaborateur ayant un compte : **RH** (`hr_manager`, sans les salaires), **paie** (`payroll_manager`) ou **finance** (`finance_manager`, qui gère aussi l'abonnement). Effet immédiat, audit. On ne donne pas un droit qu'on n'a pas. **Chef d'équipe** (`team_leader`) se confie sur un ou plusieurs groupes.
+- **Types créés par l'entreprise** (`roles.manage`) : un nom et des droits parmi `iam.tickable_rights()` : `hours`, `leave`, `employees`, `activities`, `invite`. Jamais les salaires ni la paie (refus en base). `activities` et `invite` valent pour toute l'entreprise seulement (`right_needs_whole_company`) ; `invite` comprend `employees`. Les autres se confient sur toute l'entreprise ou sur des groupes.
+- **Désactiver** un type, de Jobely ou de l'entreprise : ceux qui le portent perdent ses droits aussitôt et les retrouvent à la réactivation ; il ne se confie plus (`responsibility_disabled`). Le propriétaire garde tous ses droits. Un type ne se supprime pas.
 
 ### Rémunérations
 - **Types** : mois, heure (heures validées), jour, mission, forfait, indemnité, bénévole (sans montant). Plusieurs par personne, avec une précision facultative.
@@ -338,9 +342,9 @@ Prévenir quelqu'un quand il doit agir ou quand une décision le concerne, jamai
 
 | Qui | Quand |
 |---|---|
-| Responsable direct, sinon tous ceux qui ont le droit de valider | heures à valider (une seule notification tant qu'elle n'est pas lue), absence demandée, déclarée ou retirée |
-| Collaborateur | heures contestées, à corriger, saisies ou modifiées pour lui ; absence acceptée, refusée, annulée ou saisie pour lui ; paie validée, versement noté ; nouveau responsable, nouvelle responsabilité |
-| Nouveau responsable | une personne lui est confiée |
+| Chefs d'équipe de ses groupes, sinon tous ceux qui ont le droit de valider | heures à valider (une seule notification tant qu'elle n'est pas lue), absence demandée, déclarée ou retirée |
+| Collaborateur | heures contestées, à corriger, saisies ou modifiées pour lui ; absence acceptée, refusée, annulée ou saisie pour lui ; paie validée, versement noté ; nouveau chef d'équipe, nouvelle responsabilité |
+| Nouveau chef d'équipe | une personne lui est confiée |
 | Finance et propriétaire | paies signalées prêtes |
 | Propriétaire et RH | invitation acceptée |
 
@@ -378,7 +382,7 @@ Désactivés au départ, réglés par le propriétaire ou les RH. Un rappel ne b
 | Réglage | Qui est prévenu | Quand |
 |---|---|---|
 | `hours` : `off`, `daily`, `weekly` | ceux qui peuvent déclarer des heures et n'ont ni heures ni absence (accordée ou demandée) | chaque jour ouvré pour le jour ouvré précédent, ou en début de semaine pour toute la semaine passée |
-| `reviewAfterDays` : 1 à 30, ou `null` | le responsable direct, sinon ceux qui ont le droit de valider, sauf l'auteur de la saisie ; à défaut, le propriétaire | après ce délai, puis au plus une fois par délai tant que rien n'est fait |
+| `reviewAfterDays` : 1 à 30, ou `null` | les chefs d'équipe de ses groupes, sinon ceux qui ont le droit de valider, sauf l'auteur de la saisie ; à défaut, le propriétaire | après ce délai, puis au plus une fois par délai tant que rien n'est fait |
 | `closeDay` : 1 à 28, ou `null` | le propriétaire et les RH | une fois par mois à partir de ce jour, si le mois précédent a des heures et n'est pas clôturé |
 | `sendHour` : 7 à 19 | | heure de l'entreprise, **jours ouvrés seulement** (jours et fériés de l'organisation des congés) |
 
@@ -458,7 +462,10 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 | POST | `/employees` | Crée une fiche sans compte (`employees.create`) ; limite de la formule contrôlée en base |
 | GET | `/employees/:id` | Fiche ; hors périmètre : 404 `employee_not_found` (tentative auditée) |
 | PATCH | `/employees/:id` | Modifie les champs fournis (`null` efface un champ facultatif) ; le statut n'est pas modifiable ici |
-| PUT | `/employees/:id/manager` | Nomme le responsable direct (`managerId`, `null` pour le retirer) ; `organization.manage` |
+| GET | `/groups` | Groupes, personnes et chefs d'équipe (`organization.manage` ou `roles.assign`) |
+| POST | `/groups` | Crée un groupe (`name`, `memberIds`, `leaderIds`) ; `organization.manage` |
+| PUT | `/groups/:id` | Remplace nom, personnes et chefs d'équipe |
+| POST | `/groups/:id/archive` | Ferme un groupe |
 | POST | `/employees/:id/archive` | Archive (`leftOn` facultatif) : accès, sessions, rôles et invitation révoqués, place libérée |
 | POST | `/employees/:id/restore` | Réintègre, dans la limite de la formule, avec le seul rôle `employee` |
 | POST | `/employees/:id/invitation` | Invite ou renouvelle : `delivery` = `email` (Brevo) ou `link` (lien renvoyé une seule fois) |
@@ -505,8 +512,11 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 | POST | `/auth/password-reset`, `/auth/password-reset/verify`, `/auth/password-reset/complete` | Mot de passe oublié : demander un code (`email`), le vérifier (`email`, `code` → `resetToken`), choisir le mot de passe (`resetToken`, `newPassword`) |
 | POST | `/me/email/code`, `/me/email/verify` | Vérifier son adresse : envoyer un code (`email` facultatif pour corriger l'adresse), le saisir (`code`) |
 | POST | `/auth/confirm-password` | Confirme le mot de passe avant une action sensible (10 minutes) |
-| GET | `/roles` | Responsables RH, paie et finance (`roles.assign`) |
-| PUT | `/roles/employees/:id` | Fixe les responsabilités d'une personne |
+| GET | `/roles` | Types de responsabilité, droits et personnes qui les portent (`roles.assign`) |
+| POST | `/roles` | Crée un type (`name`, `rights`) ; `roles.manage` |
+| PUT | `/roles/:id` | Change le nom et les droits d'un type de l'entreprise |
+| PUT | `/roles/:id/active` | Désactive ou réactive un type (`active`) |
+| PUT | `/roles/employees/:id` | Fixe les responsabilités d'une personne : `roles` (toute l'entreprise), `groupRoles` (`code`, `groupIds` ; absent : inchangé) |
 | GET | `/payroll/compensations` | Façon dont chacun est payé, sans montant (`payroll.estimate.view`) |
 | GET | `/payroll/compensations/:employeeId` | Montants et historique d'une personne ; consultation journalisée |
 | POST | `/payroll/compensations/:employeeId` | Ajoute une rémunération (`compensation.configure`, mot de passe confirmé) |

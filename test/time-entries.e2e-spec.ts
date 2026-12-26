@@ -25,8 +25,6 @@ describe('Déclaration des heures', () => {
   };
   const field = (r: { status: number; body: { fields?: object[] } }) => { expect(r.status).toBe(400); return r.body.fields![0]; };
   const setStatus = (id: string, status: string) => asOwner('update worktime.time_entry set status = $2 where id = $1', [id, status]);
-  const reportsTo = (employeeId: string, manager: Member) => asOwner(
-    'insert into org.reporting_line (company_id, employee_id, manager_employee_id) values ($1, $2, $3)', [owner.ctx.companyId, employeeId, manager.employeeId]);
   const closeMonth = (from: string, to: string) => asOwner(
     `insert into worktime.time_period (company_id, period, status, closed_at) values ($1, daterange($2, $3, '[]'), 'closed', now())`, [owner.ctx.companyId, from, to]);
 
@@ -127,8 +125,7 @@ describe('Déclaration des heures', () => {
 
   it('au-delà de 31 jours : RH et propriétaire seulement, pour un autre et avec un motif', async () => {
     const hr = await t.addMember(owner, 'hr_manager');
-    const chief = await t.addMember(owner, 'team_leader');
-    await reportsTo(kossi.employeeId, chief);
+    const chief = await t.addLeader(owner, [kossi.employeeId]);
     const old = { date: day(90), employeeId: kossi.employeeId, reason: 'Oubli' };
     const tooOld = { field: 'date', rules: ['tooOld'] };
     expect(field(await declare(chief, old))).toEqual(tooOld);
@@ -206,11 +203,11 @@ describe('Déclaration des heures', () => {
     }
   });
 
-  it('au nom d\'un collaborateur : responsable direct, RH ou propriétaire, avec motif et mention visible', async () => {
-    const chief = await t.addMember(owner, 'team_leader');
+  it('au nom d\'un collaborateur : chef d\'équipe, RH ou propriétaire, avec motif et mention visible', async () => {
+    const chief = await t.addLeader(owner);
     const body = { employeeId: kossi.employeeId };
-    expect((await declare(chief, { ...body, reason: 'Sans téléphone' })).status).toBe(404); // pas encore son responsable
-    await reportsTo(kossi.employeeId, chief);
+    expect((await declare(chief, { ...body, reason: 'Sans téléphone' })).status).toBe(404); // pas dans son groupe
+    await t.addGroup(owner, [kossi.employeeId], [chief.employeeId]);
     expect(field(await declare(chief, body))).toEqual({ field: 'reason', rules: ['requiredOnBehalf'] });
     const e = await declared(chief, { ...body, reason: 'Sans téléphone' });
     expect(e).toMatchObject({ onBehalf: true, submittedBy: 'Kossi Mensah', reason: 'Sans téléphone', employee: { id: kossi.employeeId } });

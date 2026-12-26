@@ -9,6 +9,7 @@ import { APP_ENV, ConfigModule } from './config/config.module';
 import type { AppEnv } from './config/env';
 import { DatabaseModule } from './database/database.module';
 import { EmployeesModule } from './employees/employees.module';
+import { GroupsModule } from './groups/groups.module';
 import { HealthController } from './health/health.controller';
 import { LegalController } from './legal/legal.controller';
 import { InvitationsModule } from './invitations/invitations.module';
@@ -46,6 +47,7 @@ import { TimePeriodsModule } from './time-periods/time-periods.module';
     TimeEntriesModule,
     TimePeriodsModule,
     LeaveModule,
+    GroupsModule,
     RolesModule,
     PayrollModule,
     RemindersModule,

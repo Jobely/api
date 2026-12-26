@@ -204,7 +204,7 @@ describe('Paie, lot 1 : responsabilités et rémunérations (e2e)', () => {
 
   describe('droits et confidentialité', () => {
     it('collaborateur, RH et responsable d\'équipe ne voient ni ne modifient aucun salaire', async () => {
-      const leader = await t.addMember(owner, 'team_leader');
+      const leader = await t.addLeader(owner);
       for (const s of [staff, hr, leader]) {
         expect((await t.get('/payroll/compensations', s)).status).toBe(403);
         expect((await t.get(url(staff.employeeId), s)).status).toBe(403);

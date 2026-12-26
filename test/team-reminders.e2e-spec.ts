@@ -90,8 +90,9 @@ describe('Notifications, lot 3 : rappels de l\'entreprise (e2e)', () => {
     });
 
     it('ni les collaborateurs, ni les responsables d\'équipe, de paie ou de finance', async () => {
-      for (const role of ['employee', 'team_leader', 'payroll_manager', 'finance_manager']) {
-        const m = await t.addMember(owner, role);
+      const others = [await t.addLeader(owner)];
+      for (const role of ['employee', 'payroll_manager', 'finance_manager']) others.push(await t.addMember(owner, role));
+      for (const m of others) {
         expect((await t.get('/notifications/reminders', m)).status).toBe(403);
         expect((await put(m, OFF)).status).toBe(403);
       }
@@ -185,11 +186,10 @@ describe('Notifications, lot 3 : rappels de l\'entreprise (e2e)', () => {
   });
 
   describe('demandes en attente', () => {
-    it('le responsable direct, après le délai choisi, puis au plus une fois par délai', async () => {
+    it('le chef d\'équipe, après le délai choisi, puis au plus une fois par délai', async () => {
       const boss = await member(owner, 'employee');
       const hr = await member(owner, 'hr_manager');
-      const named = await t.http.put(`/employees/${kossi.employeeId}/manager`).set('Authorization', `Bearer ${owner.token}`).send({ managerId: boss.employeeId });
-      expect(named.status).toBe(200);
+      await t.addGroup(owner, [kossi.employeeId], [boss.employeeId]);
       const a = await declare(kossi, ago(1));
       await declare(kossi, ago(2));
       const leave = await ask(kossi, iso(today + 40 * DAY));

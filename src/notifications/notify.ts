@@ -18,7 +18,7 @@ export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 /** Rien d'autre n'est accepté par la base : ni montant, ni motif, ni type d'absence. */
 export interface NotificationData { date?: string; month?: string; start?: string; end?: string; roles?: string[] }
 
-/** `reviewersOf` : le responsable direct, sinon tous ceux qui ont ce droit sur la personne. */
+/** `reviewersOf` : les chefs d'équipe de la personne, sinon tous ceux qui ont ce droit sur la personne. */
 type Recipients = { employee: string } | { reviewersOf: string; permission: PermissionCode } | { holdersOf: PermissionCode };
 
 export interface NewNotification {

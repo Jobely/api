@@ -72,8 +72,15 @@ export async function createTestApp(controllers: Type[] = []) {
     return general.get(id)!;
   };
 
-  return {
-    app, http, db, mailer, session,
+  /** Groupe créé par l'API ; renvoie son identifiant. */
+  const addGroup = async (by: Session, memberIds: string[], leaderIds: string[] = [], name = `Groupe ${uniq()}`): Promise<string> => {
+    const r = await http.post('/groups').set('Authorization', `Bearer ${by.token}`).send({ name, memberIds, leaderIds });
+    expect(r.status).toBe(201);
+    return r.body.items.find((g: { name: string }) => g.name === name).id;
+  };
+
+  const helpers = {
+    app, http, db, mailer, session, addGroup,
 
     /** Déclare ou corrige des heures, avec la catégorie « Général » si le test n'en donne pas. */
     declareHours: async (s: Session, body: object) =>
@@ -153,6 +160,14 @@ export async function createTestApp(controllers: Type[] = []) {
         insert into billing.paid_period (company_id, invoice_id, plan_id, billing_interval, value_minor, starts_at, ends_at, grace_ends_at, anchor_day)
         select $1, i.id, i.plan_id, 'month', 0, $2::timestamptz - interval '30 days', $2, $3, 1 from i`, [id, paidUntil, graceEndsAt]);
     },
+
+    /** Un chef d'équipe ; sans personne désignée, son groupe réunit un collègue sans rapport avec le test. */
+    async addLeader(owner: Session, memberIds?: string[]): Promise<Session & { employeeId: string }> {
+      const leader = await helpers.addMember(owner, 'employee');
+      await addGroup(owner, memberIds ?? [await helpers.addEmployee(owner)], [leader.employeeId]);
+      return leader;
+    },
   };
+  return helpers;
 }
 export type TestApp = Awaited<ReturnType<typeof createTestApp>>;

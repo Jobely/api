@@ -31,3 +31,11 @@ export async function lockEmployeeInScope(
   }
   return null;
 }
+
+/** Sérialise les changements d'organisation et les archivages d'une entreprise ; renvoie sa date du jour. */
+export async function lockCompany(trx: Trx, ctx: RequestContext): Promise<string> {
+  const { rows } = await sql<{ today: string }>`
+    select (now() at time zone default_timezone)::date::text as today
+    from platform.company where id = ${ctx.companyId} for no key update`.execute(trx);
+  return rows[0].today;
+}

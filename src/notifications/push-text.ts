@@ -27,7 +27,7 @@ const TEXTS: Record<NotificationKind, Record<PushLocale, string>> = {
   'pay.prepared': { fr: 'Des paies sont prêtes à valider.', en: 'Pay is ready for approval.' },
   'pay.validated': PAY_CHANGED,
   'pay.payout': PAY_CHANGED,
-  'team.manager_changed': { fr: 'Votre responsable a changé.', en: 'Your manager has changed.' },
+  'team.manager_changed': { fr: 'Vous avez un nouveau chef d\'équipe.', en: 'You have a new team leader.' },
   'team.member_assigned': { fr: 'Une personne a rejoint votre équipe.', en: 'Someone joined your team.' },
   'team.role_granted': { fr: 'Vous avez une nouvelle responsabilité.', en: 'You have a new responsibility.' },
   'reminder.hours_missing': { fr: 'Pensez à déclarer vos heures.', en: 'Remember to log your hours.' },

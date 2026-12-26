@@ -162,7 +162,7 @@ describe('Congés : organisation et soldes', () => {
 
     it('un collègue, un responsable ou un administrateur ne voit pas le solde d\'un autre', async () => {
       const admin = await t.addMember(owner, 'company_admin');
-      const leader = await t.addMember(owner, 'team_leader');
+      const leader = await t.addLeader(owner);
       const other = await t.addEmployee(owner);
       for (const s of [kossi, admin, leader]) expect((await balances(s, other)).status).toBe(404);
       for (const s of [kossi, leader, admin]) expect(code(await adjust(s, other, 5))).toEqual([403, 'permission_denied']);

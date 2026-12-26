@@ -21,6 +21,8 @@ export function mapPgError(e: unknown): unknown {
     case 'JB001': return apiError.subscriptionRestricted();
     case 'JB002': return apiError.employeeLimitReached();
     case 'JB011': return apiError.lastOwner();
+    case 'JB013': return apiError.invalidField('groupRoles', 'notForThisExtent');
+    case 'JB014': return apiError.conflict('right_needs_whole_company', 'Un de ces droits vaut pour toute l\'entreprise : il ne se donne pas sur un groupe.');
     case 'JB020': return apiError.invitationInvalid();
     case 'JB021': return apiError.alreadyMember();
     case 'JB030': return apiError.conflict(e.message, SUBSCRIPTION_ERRORS[e.message] ?? 'Changement impossible.');
@@ -61,6 +63,8 @@ export function mapPgError(e: unknown): unknown {
     case 'work_category_active_name': return apiError.conflict('work_category_name_taken', 'Une catégorie de travail porte déjà ce nom.');
     case 'leave_request_no_overlap': return apiError.conflict('leave_overlap', 'Une absence existe déjà sur ces dates.');
     case 'leave_event_reason': return apiError.invalidField('reason', 'required');
+    case 'team_active_name': return apiError.conflict('group_name_taken', 'Un groupe porte déjà ce nom.');
+    case 'role_company_name': return apiError.conflict('responsibility_name_taken', 'Une responsabilité porte déjà ce nom.');
     case 'leave_type_active_name': return apiError.conflict('leave_type_name_taken', 'Un type d\'absence porte déjà ce nom.');
     case 'holiday_calendar_id_holiday_on_key': return apiError.conflict('holiday_exists', 'Ce jour férié est déjà enregistré.');
     case 'invitation_open_email': return apiError.emailUnavailable();

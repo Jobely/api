@@ -112,7 +112,7 @@ describe('Congés : fin d\'année, départ, récapitulatif du mois', () => {
 
     it('RH et propriétaire seulement ; rien ne passe d\'une entreprise à l\'autre', async () => {
       await past(kossi.employeeId, 34, `${year}-12-31`);
-      for (const s of [kossi, await t.addMember(owner, 'company_admin'), await t.addMember(owner, 'team_leader')]) {
+      for (const s of [kossi, await t.addMember(owner, 'company_admin'), await t.addLeader(owner)]) {
         expect((await list(s)).status).toBe(403);
         expect((await limit(s)).status).toBe(403);
       }

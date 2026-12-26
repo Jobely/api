@@ -40,11 +40,7 @@ describe('Notifications, lot 1 : dans l\'application (e2e)', () => {
     expect(r.status).toBe(201);
     return r.body as { id: string; version: number };
   };
-  const manager = async (employeeId = kossi.employeeId): Promise<Member> => {
-    const m = await t.addMember(owner, 'employee');
-    expect((await put(`/employees/${employeeId}/manager`, owner, { managerId: m.employeeId })).status).toBe(200);
-    return m;
-  };
+  const manager = (): Promise<Member> => t.addLeader(owner, [kossi.employeeId]);
   const typeId = async (name: string) => (await t.get('/leave/types', kossi)).body.items.find((x: { name: string }) => x.name === name).id as string;
   const ask = async (s: Session, name = 'Congé payé', body: object = {}) => {
     const r = await t.post('/leave/requests', s, { typeId: await typeId(name), start: monday, end: monday, ...body });
@@ -53,7 +49,7 @@ describe('Notifications, lot 1 : dans l\'application (e2e)', () => {
   };
 
   describe('heures', () => {
-    it('le responsable direct seul est prévenu, une seule fois tant qu\'il n\'a pas lu', async () => {
+    it('le chef d\'équipe seul est prévenu, une seule fois tant qu\'il n\'a pas lu', async () => {
       const boss = await manager();
       const first = await declare(kossi);
       await declare(kossi, { start: '13:00', end: '17:00' });
@@ -64,7 +60,7 @@ describe('Notifications, lot 1 : dans l\'application (e2e)', () => {
       expect(await kinds(kossi)).toEqual(['team.manager_changed']); // jamais pour ses propres actions
 
       const other = await t.addMember(owner, 'employee');
-      await put(`/employees/${other.employeeId}/manager`, owner, { managerId: boss.employeeId });
+      await t.addGroup(owner, [other.employeeId], [boss.employeeId]);
       await declare(other);
       // Plusieurs personnes : aucune n'est nommée.
       expect((await inbox(boss)).items.find((n) => n.kind === 'hours.to_review')).toMatchObject({ count: 3, person: null });
@@ -172,7 +168,7 @@ describe('Notifications, lot 1 : dans l\'application (e2e)', () => {
     expect((await inbox(kossi)).items).toMatchObject([{ kind: 'team.manager_changed', person: { id: boss.employeeId } }]);
     expect((await inbox(boss)).items).toMatchObject([{ kind: 'team.member_assigned', person: { id: kossi.employeeId } }]);
     expect((await put(`/roles/employees/${kossi.employeeId}`, owner, { roles: ['hr_manager'] })).status).toBe(200);
-    expect((await inbox(kossi)).items[0]).toMatchObject({ kind: 'team.role_granted', data: { roles: ['hr_manager'] } });
+    expect((await inbox(kossi)).items[0]).toMatchObject({ kind: 'team.role_granted', data: { roles: ['hr_manager'] }, roleNames: ['Responsable RH'] });
     expect((await put(`/roles/employees/${kossi.employeeId}`, owner, { roles: [] })).status).toBe(200);
     expect(await kinds(kossi)).toHaveLength(2);
 

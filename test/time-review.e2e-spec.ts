@@ -4,7 +4,7 @@ import { asOwner, createTestApp, Session, TestApp } from './helpers';
 const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 type Member = Session & { employeeId: string };
 
-describe('Validation des heures et responsables', () => {
+describe('Validation des heures', () => {
   let t: TestApp;
   let owner: Session;
   let kossi: Member;
@@ -17,10 +17,6 @@ describe('Validation des heures et responsables', () => {
   });
   afterAll(async () => { await t.app.close(); });
 
-  const name = (s: Session, employeeId: string, managerId: string | null) =>
-    t.http.put(`/employees/${employeeId}/manager`).set('Authorization', `Bearer ${s.token}`).send({ managerId });
-  const appoint = async (employeeId = kossi.employeeId, managerId: string | null = chief.employeeId) =>
-    expect((await name(owner, employeeId, managerId)).status).toBe(200);
   const declare = async (s: Session, body: object = {}) => {
     const r = await t.declareHours(s, { date: day(1), start: '08:30', end: '17:00', breakMinutes: 60, ...body });
     expect(r.status).toBe(201);
@@ -30,85 +26,12 @@ describe('Validation des heures et responsables', () => {
   const put = (s: Session, id: string, body: object) => t.correctHours(s, id, { date: day(1), start: '08:30', end: '16:00', breakMinutes: 60, version: 1, ...body });
   const get = async (s: Session, id: string) => (await t.get(`/time-entries/${id}`, s)).body;
   const code = (r: { status: number; body: { code?: string } }) => [r.status, r.body.code];
-  const permissions = async (s: Session): Promise<string[]> => (await t.get('/me', s)).body.permissions;
   const audits = async (action: string) => (await asOwner<{ details: Record<string, unknown> }>(
     'select details from audit.audit_log where company_id = $1 and action = $2 order by id', [owner.ctx.companyId, action])).map((a) => a.details);
   const ownerEmployee = async () => (await t.get('/me', owner)).body.employee.id as string;
 
-  describe('responsable direct', () => {
-    it('nommer donne le droit de contrôler ses subordonnés, et eux seuls', async () => {
-      const other = await t.addMember(owner, 'employee');
-      expect(await permissions(chief)).not.toContain('attendance.approve');
-      const r = await name(owner, kossi.employeeId, chief.employeeId);
-      expect(r.body.manager).toMatchObject({ id: chief.employeeId });
-      expect(await permissions(chief)).toContain('attendance.approve');
-      const seen = (await t.get('/employees', chief)).body.items.map((e: { id: string }) => e.id).sort();
-      expect(seen).toEqual([chief.employeeId, kossi.employeeId].sort()); // pas toute l'entreprise
-      const e = await declare(other);
-      expect((await act(chief, e.id, 'confirm')).status).toBe(404);
-      expect(await audits('employee.manager_changed')).toEqual([{ from: null, to: chief.employeeId }]);
-    });
-
-    it('retirer ou remplacer le responsable lui retire ce droit, sans perdre l\'historique', async () => {
-      const second = await t.addEmployee(owner);
-      await appoint();
-      await appoint(second);
-      await appoint(second, null);
-      expect(await permissions(chief)).toContain('attendance.approve'); // encore un subordonné
-      const other = await t.addMember(owner, 'employee');
-      await appoint(kossi.employeeId, other.employeeId);
-      expect(await permissions(chief)).not.toContain('attendance.approve');
-      expect(await permissions(other)).toContain('attendance.approve');
-      expect(await asOwner('select 1 from org.reporting_line where company_id = $1', [owner.ctx.companyId])).toHaveLength(3);
-      await appoint(kossi.employeeId, other.employeeId); // déjà nommé : rien à faire
-      expect(await audits('employee.manager_changed')).toHaveLength(4);
-      await expect(t.db.withContext(owner.ctx, (trx) => sql`delete from org.reporting_line`.execute(trx))).rejects.toMatchObject({ code: '42501' });
-    });
-
-    it('refuse soi-même, une boucle, une fiche sans compte, archivée ou inconnue', async () => {
-      expect((await name(owner, kossi.employeeId, kossi.employeeId)).status).toBe(400);
-      await appoint();
-      expect(code(await name(owner, chief.employeeId, kossi.employeeId))).toEqual([409, 'manager_cycle']);
-      const noAccount = await t.addEmployee(owner);
-      expect(code(await name(owner, chief.employeeId, noAccount))).toEqual([409, 'manager_without_account']);
-      const archived = await t.addEmployee(owner, { status: 'archived' });
-      expect((await name(owner, kossi.employeeId, archived)).status).toBe(400);
-      expect(code(await name(owner, archived, chief.employeeId))).toEqual([409, 'employee_archived']);
-      expect((await name(owner, kossi.employeeId, 'x')).status).toBe(400);
-      expect((await t.http.put(`/employees/${kossi.employeeId}/manager`).set('Authorization', `Bearer ${owner.token}`).send({})).status).toBe(400);
-    });
-
-    it('deux nominations croisées en même temps ne forment pas de boucle', async () => {
-      const both = await Promise.all([name(owner, kossi.employeeId, chief.employeeId), name(owner, chief.employeeId, kossi.employeeId)]);
-      expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
-    });
-
-    it('réservé à la gestion de l\'organisation, et on ne se donne pas un droit que l\'on n\'a pas', async () => {
-      await appoint();
-      expect(code(await name(chief, kossi.employeeId, null))).toEqual([403, 'permission_denied']);
-      const admin = await t.addMember(owner, 'company_admin'); // ne valide pas les heures
-      expect(code(await name(admin, kossi.employeeId, admin.employeeId))).toEqual([403, 'permission_denied']);
-      expect((await name(admin, chief.employeeId, kossi.employeeId)).status).toBe(409);
-      expect((await name(admin, kossi.employeeId, null)).status).toBe(200);
-      const elsewhere = await t.registerCompany();
-      expect((await name(elsewhere, kossi.employeeId, null)).status).toBe(404);
-      const outsider = await t.addMember(elsewhere, 'employee');
-      expect((await name(owner, kossi.employeeId, outsider.employeeId)).status).toBe(400);
-    });
-
-    it('archiver le responsable libère ses subordonnés ; sa réintégration ne lui rend pas ce rôle', async () => {
-      await appoint();
-      await t.post(`/employees/${chief.employeeId}/archive`, owner);
-      expect((await t.get(`/employees/${kossi.employeeId}`, owner)).body.manager).toBeNull();
-      await t.post(`/employees/${chief.employeeId}/restore`, owner);
-      const roles = await asOwner(`select 1 from iam.role_assignment ra join iam.role r on r.id = ra.role_id
-        where ra.membership_id = $1 and ra.revoked_at is null and r.code = 'team_leader'`, [chief.ctx.membershipId]);
-      expect(roles).toHaveLength(0);
-    });
-  });
-
   describe('contrôle', () => {
-    beforeEach(async () => { await appoint(); });
+    beforeEach(async () => { await t.addGroup(owner, [kossi.employeeId], [chief.employeeId]); });
 
     it('confirmer : heures retenues, auteur, historique ; plus rien à modifier', async () => {
       const e = await declare(kossi);
@@ -170,7 +93,7 @@ describe('Validation des heures et responsables', () => {
 
     it('nul ne contrôle ses propres heures ni ne confirme celles qu\'il a saisies', async () => {
       const own = await declare(chief);
-      expect((await act(chief, own.id, 'confirm')).status).toBe(404); // pas son propre subordonné
+      expect((await act(chief, own.id, 'confirm')).status).toBe(404); // il n'est pas dans son groupe
       const typed = await declare(chief, { employeeId: kossi.employeeId, reason: 'Sans téléphone' });
       expect(code(await act(chief, typed.id, 'confirm'))).toEqual([403, 'self_review_forbidden']);
       expect(await get(chief, typed.id)).toMatchObject({ canConfirm: false, canContest: true });
