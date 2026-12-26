@@ -57,6 +57,9 @@ pnpm build && pnpm migrate && pnpm test   # build : la commande create-admin tes
 ```
 Les tests e2e couvrent : FedaPay (faux serveur local : création, signature, statuts, devises, pannes ; aucun appel réel), paiement (page, webhook signé, rejeu, montant inexact, double paiement, droits), abonnement (accès par date, changements, factures, droits en base), espace admin (accès, étanchéité, formules, régions, prix), permissions, blocage par abonnement, page d'invitation et mot de passe provisoire, inscription, login, verrouillage, renouvellement de session (réponse perdue, appels simultanés, jeton copié, fermeture au même instant), logout, validation, isolation entre entreprises.
 
+**Toutes les routes** (`test/routes.e2e-spec.ts`) : la liste vient de l'application elle-même, une nouvelle route est donc contrôlée sans rien ajouter. Le test échoue si elle répond sans jeton, à un simple employé, ou (route de paie, de responsabilités, d'abonnement) à un RH.
+L'ouvrir est une décision : l'écrire dans `PUBLIC` ou `EMPLOYEE`. Une route qui prend un identifiant doit aussi avoir son attaque dans `attacksOn` : le propriétaire d'une autre entreprise essaie, la base ne doit pas bouger, puis la même demande doit aboutir chez qui en a le droit.
+
 ## Déploiement Railway
 1. Pousser ce dépôt sur GitHub (`Jobely/api`).
 2. Railway → projet existant (PostgreSQL déjà ajouté) → **New → GitHub Repo → Jobely/api**. Le `Dockerfile` est détecté.
@@ -604,8 +607,38 @@ curl -X POST $URL/auth/register-company -H 'content-type: application/json' -d '
   "email":"amina@demo.test","password":"Motdepasse-Solide-2026"}'
 ```
 
+## Revue de sécurité (26/12/2026)
+Lecture de tout le code de l'API, des droits réels de la base migrée (RLS, rôles, fonctions), des secrets dans l'historique des trois dépôts, des paquets, de l'application et du site.
+
+| Trouvé | Corrigé |
+|---|---|
+| Quarante mots de passe envoyés au même instant étaient tous essayés, malgré le blocage au cinquième échec | Le compte est relu sous verrou après la vérification (`assertStillOpen`) |
+| Une erreur imprévue pouvait écrire une adresse e-mail ou une valeur saisie dans le journal | `src/common/unexpected-error.filter.ts` : route, code et lignes d'appel seulement |
+| Une connexion à la base coupée au repos arrêtait l'API | Le pool l'écoute et en rouvre une |
+
+Accepté en connaissance de cause :
+- L'inscription, et le blocage après cinq échecs, laissent deviner qu'une adresse a un compte. Un tiers peut bloquer un compte 15 minutes ; « Mot de passe oublié » le débloque.
+- Le certificat de la base n'est pas vérifié avec `DATABASE_SSL` : la liaison passe par le réseau privé chiffré de Railway. Ne jamais passer par l'adresse publique de la base.
+- Le journal de PostgreSQL lui-même, visible des seuls administrateurs du projet Railway, peut citer la valeur d'une ligne refusée.
+
+Aucune revue par une personne extérieure n'a eu lieu : à prévoir avant d'accueillir beaucoup d'entreprises.
+
+## Mise en ligne complète
+Dans cet ordre. Chaque étape demande l'accord du propriétaire du projet ; un envoi sur `main` de ce dépôt déploie aussitôt.
+
+1. **Dépôts en privé** (les trois), puis vérifier que Railway y a encore accès.
+2. **Sauvegardes** activées et une copie restaurée (voir « Sauvegardes »), avec `ALERT_EMAIL`. Noter ce que contient déjà la base de production.
+3. **Clés de production**, nouvelles, jamais celles de l'ordinateur, gardées en deux endroits sûrs : `ACCOUNT_ENCRYPTION_KEY`, `PAYROLL_ENCRYPTION_KEY`, `ADMIN_ENCRYPTION_KEY`. Perdre celle de la paie rend les montants illisibles.
+4. **Autres variables de l'API** : `INVITATION_URL`, `WEB_APP_URL` (https), `CONTACT_EMAIL`, Brevo, FedaPay (`sk_live` et secret du webhook), Firebase, Cloudflare. `SWAGGER_ENABLED=false`, une seule instance.
+5. **API** : fusionner sur `main`, suivre les migrations du pré-déploiement, puis `/health`.
+6. **Site** : nouveau service Railway sur `Jobely/web`, avec `APP_ORIGIN`, `SESSION_KEY` et `API_URL` en adresse privée. Contrôler l'adresse du visiteur (README du site, « Mise en ligne »).
+7. **Même contrôle pour l'application** : se connecter à l'API publique et lire son adresse dans « Mes appareils » ; recommencer en envoyant un faux `X-Forwarded-For` : l'adresse affichée ne doit pas changer.
+8. **Essais réels** : un e-mail reçu, un paiement et son retour, une notification sur un vrai téléphone, une question à Jobe, Safari et Firefox.
+9. **Application** : signature propre à la publication (elle est encore signée avec la clé de développement), puis Play Store et App Store, et `PLAY_STORE_URL` / `APP_STORE_URL`.
+10. Avant le premier vrai client : politique de confidentialité relue par un juriste, déclaration IPDCP, mentions du vendeur sur les factures.
+
 ## Décisions et limites connues
 - **Ajouts au schéma v0.1** : migration 013 (fonctions `find_session_by_refresh_hash`, `revoke_session_family`, nécessaires au refresh car la RLS de `device_session` exige l'utilisateur) ; migration 014 (rôle `jobly_api`).
 - **À faire avant la production** : activer les sauvegardes (stockage, service Railway, première restauration réelle) et le retour à un instant précis.
 - NestJS est fixé en v11 et Kysely en 0.28 (versions CommonJS compatibles Jest) ; TypeScript en 6.x (exigé par le CLI Nest).
-- Le port/hôte écoute sur `0.0.0.0`, `trust proxy` activé (proxy Railway).
+- Le port/hôte écoute sur `0.0.0.0`, `trust proxy` activé (proxy Railway). La limite de débit est en mémoire : une seule instance.

@@ -23,17 +23,16 @@ export class DbService implements OnModuleDestroy {
   private readonly logger = new Logger(DbService.name);
 
   constructor(@Inject(APP_ENV) env: AppEnv) {
-    this.kysely = new Kysely<DB>({
-      dialect: new PostgresDialect({
-        pool: new Pool({
-          connectionString: env.databaseUrl,
-          max: env.dbPoolMax,
-          ssl: env.databaseSsl ? { rejectUnauthorized: false } : undefined,
-          statement_timeout: 15_000,
-          idle_in_transaction_session_timeout: 30_000,
-        }),
-      }),
+    const pool = new Pool({
+      connectionString: env.databaseUrl,
+      max: env.dbPoolMax,
+      ssl: env.databaseSsl ? { rejectUnauthorized: false } : undefined,
+      statement_timeout: 15_000,
+      idle_in_transaction_session_timeout: 30_000,
     });
+    // Sans écouteur, une connexion au repos coupée par la base (redémarrage, réseau) arrêterait toute l'API. Le pool en rouvre une.
+    pool.on('error', (e: NodeJS.ErrnoException) => this.logger.warn(`Connexion à la base perdue (${e.code ?? e.name})`));
+    this.kysely = new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
   }
 
   /** Flux d'authentification : recherche d'un compte avant que l'utilisateur soit connu. */

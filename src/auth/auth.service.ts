@@ -119,10 +119,23 @@ export class AuthService implements OnModuleInit {
       if (user) await this.db.withAuthFlow((trx) => countFailure(trx, user.id, 'password_failed', meta));
       throw apiError.invalidCredentials();
     }
+    await this.assertStillOpen(user.id, user.password_hash!);
     if (user.status !== 'active') throw apiError.accountNotActive();
     const temporaryUntil = user.temporary_password_expires_at;
     if (temporaryUntil && temporaryUntil <= new Date()) throw apiError.temporaryPasswordExpired();
     return { id: user.id, temporaryPassword: temporaryUntil !== null };
+  }
+
+  /**
+   * Le compte est relu après la vérification, qui est longue : des essais simultanés ont pu le verrouiller, ou le mot de passe changer.
+   * Sans cela, un essai lancé avec cent autres serait accepté malgré la limite d'échecs.
+   */
+  private async assertStillOpen(userId: string, verifiedHash: string): Promise<void> {
+    const { rows: [now] } = await this.db.withAuthFlow((trx) => sql<{ locked: boolean; same: boolean }>`
+      select coalesce(locked_until > now(), false) as locked, password_hash = ${verifiedHash} as same
+      from platform.user_account where id = ${userId} for no key update`.execute(trx));
+    if (now?.locked) throw apiError.rateLimited();
+    if (!now?.same) throw apiError.invalidCredentials();
   }
 
   /** Mot de passe, puis code si le compte est protégé, puis entreprise s'il y en a plusieurs. Chaque étape renvoie la demande complétée. */

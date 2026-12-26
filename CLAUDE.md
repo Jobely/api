@@ -183,6 +183,9 @@ Compteurs écrits par `platform.use_assistant` / `settle_assistant` seulement ; 
 une partie sans droit vaut `null`, jamais zéro. Consulter est ouvert à toutes les formules, exporter suit `module.reports` (Business et plus) : choix fait sans demander, à confirmer.
 CSV : `src/common/csv.ts` ; fichier à télécharger : `src/common/download.ts`.
 
+**Revue de sécurité** (branche `feature/revue-securite`, partie de `feature/retour-paiement`, sans migration) : résultats, risques acceptés et ordre de mise en ligne dans le README. Une nouvelle route est contrôlée d'office par `test/routes.e2e-spec.ts` :
+ne l'ajouter à `PUBLIC` ou `EMPLOYEE` que si c'est voulu, et écrire son attaque si elle prend un identifiant. Une erreur imprévue ne s'écrit que par `describeError`, jamais avec `logger.error(e)`.
+
 ## À faire ensuite (ordre convenu)
 1. ~~Valider le déploiement Railway et relier `Jobely/api`~~ : fait.
 2. ~~Module **employés**~~ : fait, à fusionner avec les abonnements (sinon une entreprise bloquée ne peut pas s'abonner).

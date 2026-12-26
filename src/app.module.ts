@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AdminModule } from './admin/admin.module';
 import { AnalyticsModule } from './analytics/analytics.module';
@@ -7,6 +7,7 @@ import { AssistantModule } from './assistant/assistant.module';
 import { AuditModule } from './audit/audit.module';
 import { BackupsModule } from './backups/backups.module';
 import { AuthModule } from './auth/auth.module';
+import { UnexpectedErrorFilter } from './common/unexpected-error.filter';
 import { APP_ENV, ConfigModule } from './config/config.module';
 import type { AppEnv } from './config/env';
 import { DatabaseModule } from './database/database.module';
@@ -61,6 +62,6 @@ import { TimePeriodsModule } from './time-periods/time-periods.module';
     BackupsModule,
   ],
   controllers: [HealthController, LegalController, ReferenceController],
-  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }, { provide: APP_FILTER, useClass: UnexpectedErrorFilter }],
 })
 export class AppModule {}
