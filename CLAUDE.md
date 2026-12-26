@@ -171,7 +171,7 @@ paies validées comprises, mot de passe redemandé avant chaque export ; rectifi
 Choix faits sans demander, à confirmer : `data_requests.manage` reste au propriétaire et aux RH ; nul ne traite sa propre demande sauf le propriétaire ; 30 jours pour répondre ; export ouvert même sans abonnement actif.
 Tout est dans `src/personal-data`. Nouvelle donnée personnelle enregistrée quelque part : l'ajouter à `data-export.service.ts` (et à la politique de confidentialité). Codes SQL : JB070, JB071.
 
-**Jobe, l'assistant** (branche `feature/assistant`, partie de `feature/mes-donnees`, migration 048), plan validé en 3 lots : 1. API (fait, testé avec un faux fournisseur) ; 2. application : bouton flottant sur l'accueil, page « Jobe »,
+**Jobe, l'assistant** (branche `feature/assistant`, partie de `feature/mes-donnees`, migration 048), plan validé en 3 lots : 1. API (fait, testé avec un faux fournisseur) ; 2. application : onglet du milieu pour les responsables et le propriétaire (page « Jobe »),
 activation par le propriétaire, rappel de ne pas écrire de détail privé (fait, relié) ; 3. essais réels fr/en, choix du modèle, suivi de la consommation (fait :
 Gemma 4 26B ; `scripts/try-assistant.mts` à relancer et relire avant de changer de modèle ou de consignes ; `GET /admin/assistant/usage`).
 Décisions : fournisseur gratuit **Cloudflare Workers AI**, remplaçable (`AssistantModel`) ; propriétaire, administrateur, RH et chefs d'équipe ; 10 messages par personne et par jour, réglables par formule ; toutes les formules ; désactivé tant que le propriétaire
