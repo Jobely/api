@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { AccountDeletionModule } from './account-deletion/account-deletion.module';
 import { AdminModule } from './admin/admin.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { AssistantModule } from './assistant/assistant.module';
@@ -42,6 +43,7 @@ import { TimePeriodsModule } from './time-periods/time-periods.module';
     }),
     AuthModule,
     MeModule,
+    AccountDeletionModule,
     SecurityModule,
     AuditModule,
     EmployeesModule,

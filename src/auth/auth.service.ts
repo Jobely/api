@@ -8,6 +8,7 @@ import { APP_ENV } from '../config/config.module';
 import type { AppEnv } from '../config/env';
 import { DbService, OWN_ACCOUNT, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
+import { assertCurrentTexts, recordConsent } from '../legal/consent';
 import { closeOtherSessions, lockAccount } from './close-sessions';
 import { ChangePasswordDto, LoginDto, RefreshDto, RegisterCompanyDto } from './dto/auth.dto';
 import { countFailure, recordLogin } from './login-failures';
@@ -56,6 +57,7 @@ export class AuthService implements OnModuleInit {
   // ---------------------------------------------------------------- inscription
   async registerCompany(dto: RegisterCompanyDto, meta: ClientMeta): Promise<SessionResponse> {
     this.assertTimezone(dto.timezone);
+    assertCurrentTexts(dto);
     const hash = await argon2.hash(dto.password, { type: argon2.argon2id });
 
     const row = await this.db.withAuthFlow(async (trx) => {
@@ -75,6 +77,7 @@ export class AuthService implements OnModuleInit {
       // Garde contre une course : le compte doit bien être celui que nous venons de créer.
       const u = await trx.selectFrom('platform.user_account').select('password_hash').where('id', '=', r.o_user_id).executeTakeFirstOrThrow();
       if (u.password_hash !== hash) throw apiError.emailUnavailable();
+      await recordConsent(trx, r.o_company_id, r.o_user_id);
       return r;
     });
 

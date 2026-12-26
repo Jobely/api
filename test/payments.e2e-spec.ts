@@ -1,4 +1,4 @@
-import { asOwner, createTestApp, Session, TestApp, uniq } from './helpers';
+import { AGREED, asOwner, createTestApp, Session, TestApp, uniq } from './helpers';
 import { loadEnv } from '../src/config/env';
 import { PaymentProvider } from '../src/payments/payment-provider';
 import { TestPaymentProvider } from '../src/payments/test-payment-provider';
@@ -256,7 +256,7 @@ describe('Offres et paiements', () => {
     const togo = items.find((c: { code: string }) => c.code === 'TG');
     const r = await t.http.post('/auth/register-company').send({
       legalName: 'Mobile SARL', displayName: 'Mobile', countryCode: togo.code, currency: togo.currency, timezone: togo.timeZones[0],
-      ownerFirstName: 'A', ownerLastName: 'B', email: `m${uniq()}@demo.test`, password: 'Motdepasse-Solide-2026' });
+      ownerFirstName: 'A', ownerLastName: 'B', email: `m${uniq()}@demo.test`, password: 'Motdepasse-Solide-2026', ...AGREED });
     expect(r.status).toBe(201);
   });
 });

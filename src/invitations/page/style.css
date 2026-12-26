@@ -35,7 +35,8 @@ dd { margin: 0; font-weight: 600; }
 .field input { width: 100%; min-height: 48px; padding: 0 14px; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px; }
 .check { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
 .check input { width: 22px; height: 22px; margin: 1px 0 0; flex: none; accent-color: var(--primary); }
-.link { background: none; border: 0; padding: 10px 0 10px 34px; margin-bottom: 12px; font: inherit; font-size: 14px; font-weight: 600; color: var(--primary); text-align: left; cursor: pointer; }
+.link { display: block; background: none; border: 0; padding: 8px 0 8px 34px; font: inherit; font-size: 14px; font-weight: 600; color: var(--primary); text-align: left; cursor: pointer; }
+.link + .link { margin-bottom: 12px; }
 .button { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 52px; padding: 12px 20px; border: 0; border-radius: 999px; background: var(--primary); color: var(--on-primary); font: inherit; font-weight: 600; text-align: center; text-decoration: none; cursor: pointer; }
 .button:hover { background: var(--primary-dark); }
 .button:disabled { opacity: .6; cursor: default; }

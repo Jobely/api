@@ -12,7 +12,7 @@ export class MeService {
     return this.db.withContext(ctx, async (trx) => {
       const user = await trx.selectFrom('platform.user_account').select(['id', 'email', 'locale', 'email_verified_at', 'temporary_password_expires_at']).where('id', '=', ctx.userId).executeTakeFirstOrThrow();
       const company = await trx.selectFrom('platform.company')
-        .select(['id', 'legal_name', 'display_name', 'country_code', 'default_currency', 'default_timezone'])
+        .select(['id', 'legal_name', 'display_name', 'country_code', 'default_currency', 'default_timezone', 'deletion_at', 'deletion_requested_by'])
         .where('id', '=', ctx.companyId).executeTakeFirstOrThrow();
       const employee = await trx.selectFrom('hr.employee').select(['id', 'first_name', 'last_name', 'job_title'])
         .where('membership_id', '=', ctx.membershipId).executeTakeFirst();
@@ -37,6 +37,8 @@ export class MeService {
           deadline: state.mfa ? null : state.deadline, // l'entreprise l'exige à partir de cette date
           setupRequired: !state.mfa && state.overdue, // true : l'app n'affiche que cette activation
         },
+        /** L'entreprise sera effacée à cette date ; `mine` : demandé par cette personne, qui peut annuler. */
+        deletion: company.deletion_at && { at: company.deletion_at.toISOString(), mine: company.deletion_requested_by === ctx.userId },
         subscriptionActive: state.active, // false : l'app n'affiche que l'écran d'abonnement
         membershipId: ctx.membershipId,
         employee: employee

@@ -39,6 +39,9 @@ const TEXTS: Record<NotificationKind, Record<PushLocale, string>> = {
   'security.new_login': { fr: 'Nouvelle connexion à votre compte. Si ce n\'est pas vous, ouvrez Jobely.', en: 'New sign-in to your account. If it wasn\'t you, open Jobely.' },
   'security.mfa_required': { fr: 'Votre entreprise vous demande de mieux protéger votre compte.', en: 'Your company asks you to better protect your account.' },
   'security.mfa_reset': { fr: 'La protection de votre compte a été réinitialisée.', en: 'Your account protection was reset.' },
+  'team.account_deleted': { fr: 'Une personne a supprimé son compte.', en: 'Someone deleted their account.' },
+  'company.deletion_planned': { fr: 'Information importante sur votre entreprise : ouvrez Jobely.', en: 'Important information about your company: open Jobely.' },
+  'company.deletion_cancelled': { fr: 'Information importante sur votre entreprise : ouvrez Jobely.', en: 'Important information about your company: open Jobely.' },
   'team.invitation_accepted': { fr: 'Une invitation a été acceptée.', en: 'An invitation was accepted.' },
 };
 

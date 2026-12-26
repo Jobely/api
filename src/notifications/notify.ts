@@ -9,6 +9,7 @@ export type NotificationKind =
   | 'team.manager_changed' | 'team.member_assigned' | 'team.role_granted'
   | 'team.data_requested' | 'team.data_answered'
   | 'team.invitation_accepted' // déclencheur SQL
+  | 'team.account_deleted' | 'company.deletion_planned' | 'company.deletion_cancelled' // fonctions SQL ; « company » n'est jamais coupé
   | 'security.new_login' | 'security.mfa_required' | 'security.mfa_reset' // fonctions SQL ; jamais coupées
   | 'reminder.hours_missing' | 'reminder.hours_to_review' | 'reminder.leave_to_review' | 'reminder.month_to_close'; // platform.send_reminders
 

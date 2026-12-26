@@ -8,8 +8,9 @@ type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
 
 /** Routes ouvertes à tous. En ajouter une est une décision : ce test échoue tant qu'elle n'est pas écrite ici. */
 const PUBLIC = [
-  'GET /health', 'GET /legal/privacy-policy', 'GET /reference/contact', 'GET /reference/countries',
+  'GET /health', 'GET /legal/privacy-policy', 'GET /legal/terms', 'GET /reference/contact', 'GET /reference/countries',
   'POST /auth/register-company', 'POST /auth/login', 'POST /auth/refresh', 'POST /auth/password-reset', 'POST /auth/password-reset/verify', 'POST /auth/password-reset/complete',
+  'POST /auth/delete-account', // adresse, mot de passe et code exigés
   'POST /invitations/preview', 'POST /invitations/accept', 'POST /invitations/confirm', // un jeton d'invitation est exigé
   'POST /admin/auth/login',
   'POST /payments/webhooks/:provider', // signature exigée
@@ -19,7 +20,7 @@ const PUBLIC = [
 /** Ce qu'un simple employé peut appeler : son compte, ses heures, ses absences, sa paie, l'annuaire limité à lui-même. Le reste lui est refusé. */
 const EMPLOYEE = [
   'POST /auth/logout', 'POST /auth/confirm-password', 'POST /auth/change-password',
-  'GET /me', 'POST /me/email/code', 'POST /me/email/verify', 'POST /me/mfa/setup', 'POST /me/mfa/confirm', 'POST /me/mfa/disable', 'POST /me/mfa/recovery-codes',
+  'GET /me', 'GET /me/deletion', 'POST /me/deletion', 'DELETE /me/deletion', 'POST /me/email/code', 'POST /me/email/verify', 'POST /me/mfa/setup', 'POST /me/mfa/confirm', 'POST /me/mfa/disable', 'POST /me/mfa/recovery-codes',
   'GET /me/devices', 'DELETE /me/devices', 'DELETE /me/devices/:id', 'GET /me/export', 'GET /me/data-requests', 'POST /me/data-requests', 'POST /me/data-requests/:id/withdraw',
   'PUT /security', // réservé au propriétaire : vérifié dans le service, après le contenu (security.e2e-spec)
   'GET /employees', 'GET /employees/:id',

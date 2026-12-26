@@ -34,6 +34,7 @@ export const apiError = {
   alreadyMember: () => new ConflictException({ code: 'already_member', message: 'Cette personne a déjà un compte dans l\'entreprise.' }),
   invitationInvalid: () => new NotFoundException({ code: 'invitation_invalid', message: 'Invitation invalide, expirée ou annulée.' }),
   privacyPolicyChanged: () => new ConflictException({ code: 'privacy_policy_changed', message: 'La politique de confidentialité a changé : relisez-la avant de continuer.' }),
+  termsChanged: () => new ConflictException({ code: 'terms_changed', message: 'Les conditions d\'utilisation ont changé : relisez-les avant de continuer.' }),
   emailDeliveryFailed: () => new BadGatewayException({ code: 'email_delivery_failed', message: 'L\'e-mail n\'a pas pu être envoyé ; l\'invitation est annulée.' }),
   notConfigured: (code: 'invitation_not_configured' | 'email_not_configured' | 'admin_not_configured' | 'payment_not_configured' | 'contact_not_configured' | 'mfa_not_configured' | 'assistant_not_configured') => new ServiceUnavailableException({ code, message: 'Service non configuré.' }),
   paymentProviderUnavailable: () => new BadGatewayException({ code: 'payment_provider_unavailable', message: 'Le service de paiement ne répond pas.' }),

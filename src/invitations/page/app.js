@@ -75,19 +75,19 @@
     event.preventDefault();
     const needsPassword = !$('password-field').hidden;
     if (needsPassword && !$('password').value) { error('Saisissez votre mot de passe.'); return $('password').focus(); }
-    if (!$('read').checked) { error('Cochez la case après avoir lu la politique de confidentialité.'); return $('read').focus(); }
+    if (!$('read').checked) { error('Cochez la case après avoir lu les conditions d\'utilisation et la politique de confidentialité.'); return $('read').focus(); }
     error('');
     $('submit').disabled = true;
     try {
       done(await request('/invitations/confirm', {
-        token, privacyPolicyVersion: invitation.privacyPolicyVersion, ...(needsPassword && { password: $('password').value }),
+        token, privacyPolicyVersion: invitation.privacyPolicyVersion, termsVersion: invitation.termsVersion, ...(needsPassword && { password: $('password').value }),
       }));
     } catch (e) {
       if (e.message === 'invitation_invalid') fail(e.message);
-      else if (e.message === 'privacy_policy_changed') {
+      else if (e.message === 'privacy_policy_changed' || e.message === 'terms_changed') {
         $('read').checked = false;
         await load();
-        error('La politique de confidentialité vient de changer. Relisez-la, puis cochez la case de nouveau.');
+        error('Ces textes viennent de changer. Relisez-les, puis cochez la case de nouveau.');
       } else error(message(e.message));
     } finally { $('submit').disabled = false; }
   }
@@ -155,10 +155,11 @@
     else report(fallback());
   }
 
-  async function openPolicy() {
+  async function openText({ currentTarget }) {
+    const name = currentTarget.dataset.text;
     try {
-      const policy = await request('/legal/privacy-policy?lang=fr');
-      $('policy-title').textContent = 'Politique de confidentialité';
+      const policy = await request(`/legal/${name}?lang=fr`);
+      $('policy-title').textContent = name === 'terms' ? 'Conditions d\'utilisation' : 'Politique de confidentialité';
       const add = (tag, text) => { const n = document.createElement(tag); n.textContent = text; $('policy-body').append(n); };
       $('policy-body').replaceChildren();
       add('p', policy.summary);
@@ -171,7 +172,7 @@
   $('form').addEventListener('submit', accept);
   $('retry').addEventListener('click', load);
   $('copy').addEventListener('click', copy);
-  $('open-policy').addEventListener('click', openPolicy);
+  document.querySelectorAll('[data-text]').forEach((b) => b.addEventListener('click', openText));
   $('close-policy').addEventListener('click', () => $('policy').close());
   addEventListener('hashchange', () => location.reload()); // autre invitation ouverte dans le même onglet
   load();

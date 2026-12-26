@@ -45,7 +45,7 @@ export interface DeparturePreview {
 const summaryColumns = sql`
   e.id, e.first_name as "firstName", e.last_name as "lastName", e.job_title as "jobTitle", e.status,
   e.employee_number as "employeeNumber", e.work_email as "workEmail", e.work_phone as "workPhone",
-  e.membership_id is not null as "hasAccount"`;
+  platform.current_member(e.membership_id) is not null as "hasAccount"`;
 
 interface Meta { ip?: string; userAgent?: string }
 

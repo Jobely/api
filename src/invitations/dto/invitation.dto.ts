@@ -22,6 +22,8 @@ export class AcceptInvitationDto extends PreviewInvitationDto {
 
   @ApiProperty({ description: 'Version de la politique de confidentialité que l\'invité déclare avoir lue (privacyPolicyVersion de l\'aperçu).' })
   @IsString() @MinLength(1) @MaxLength(40) privacyPolicyVersion: string;
+  @ApiProperty({ description: 'Version des conditions d\'utilisation acceptées (termsVersion de l\'aperçu).' })
+  @IsString() @MinLength(1) @MaxLength(40) termsVersion: string;
 
   @ApiPropertyOptional({ description: 'Compte existant protégé par la double authentification (sinon 403 mfa_code_required).' })
   @IsOptional() @IsString() @Matches(SECOND_FACTOR) code?: string;
@@ -33,4 +35,6 @@ export class ConfirmInvitationDto extends PreviewInvitationDto {
 
   @ApiProperty({ description: 'Version de la politique de confidentialité que l\'invité déclare avoir lue.' })
   @IsString() @MinLength(1) @MaxLength(40) privacyPolicyVersion: string;
+  @ApiProperty({ description: 'Version des conditions d\'utilisation acceptées (termsVersion de l\'aperçu).' })
+  @IsString() @MinLength(1) @MaxLength(40) termsVersion: string;
 }

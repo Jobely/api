@@ -13,11 +13,15 @@ import { loadEnv } from '../src/config/env';
 import { DbService } from '../src/database/db.service';
 import { TokenService } from '../src/auth/token.service';
 
+import { PRIVACY_POLICY_VERSION } from '../src/legal/privacy-policy';
+import { TERMS_VERSION } from '../src/legal/terms';
+
+const AGREED = { termsVersion: TERMS_VERSION, privacyPolicyVersion: PRIVACY_POLICY_VERSION };
 const PASSWORD = 'Motdepasse-Solide-2026';
 const uniq = () => `${Date.now()}${Math.floor(Math.random() * 1e6)}`;
 const company = (email: string, name = 'Atelier Démo') => ({
   legalName: `${name} SARL`, displayName: name, countryCode: 'TG', currency: 'XOF', timezone: 'Africa/Lome',
-  ownerFirstName: 'Amina', ownerLastName: 'Koffi', email, password: PASSWORD,
+  ownerFirstName: 'Amina', ownerLastName: 'Koffi', email, password: PASSWORD, ...AGREED,
 });
 
 describe('Authentification et isolation multi-entreprises', () => {

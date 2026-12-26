@@ -50,9 +50,12 @@ export class DataExportService {
     const id = person.employeeId;
     const local = (column: string) => sql`to_char(${sql.ref(column)} at time zone ${person.zone}, 'YYYY-MM-DD HH24:MI')`;
 
+    const agreed = (purpose: string) => sql`(select c.version || ' (' || to_char(c.recorded_at at time zone ${person.zone}, 'YYYY-MM-DD') || ')'
+      from platform.consent_record c where c.user_id = ${ctx.userId} and c.purpose = ${purpose} order by c.recorded_at desc limit 1)`;
     const { rows: [account] } = await sql<PersonalData['account']>`
       select u.email, u.email_verified_at is not null as confirmed, to_char(u.created_at at time zone ${person.zone}, 'YYYY-MM-DD') as since,
-             (select i.privacy_policy_version from platform.invitation i where i.employee_id = ${id} and i.accepted_at is not null order by i.accepted_at desc limit 1) as policy
+             coalesce(${agreed('privacy_policy')}, (select i.privacy_policy_version from platform.invitation i
+               where i.employee_id = ${id} and i.accepted_at is not null order by i.accepted_at desc limit 1)) as policy, ${agreed('terms')} as terms
       from platform.user_account u where u.id = ${ctx.userId}`.execute(trx);
     const { rows: hours } = await sql<PersonalData['hours'][number]>`
       select to_char(v.started_at at time zone v.timezone, 'YYYY-MM-DD') as date, to_char(v.started_at at time zone v.timezone, 'HH24:MI') as start,

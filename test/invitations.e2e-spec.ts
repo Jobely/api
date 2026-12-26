@@ -1,4 +1,4 @@
-import { asOwner, createTestApp, PASSWORD, Session, TestApp, uniq } from './helpers';
+import { AGREED, asOwner, createTestApp, PASSWORD, Session, TestApp, uniq } from './helpers';
 import { sql } from 'kysely';
 import { loadEnv } from '../src/config/env';
 import { PRIVACY_POLICY_VERSION } from '../src/legal/privacy-policy';
@@ -31,7 +31,7 @@ describe('Employés : création et invitations', () => {
     return { email, token: tokenOf(r.body.link) };
   };
   const accept = (token: string, password = NEW_PASSWORD, privacyPolicyVersion: string | undefined = PRIVACY_POLICY_VERSION) =>
-    t.http.post('/invitations/accept').send({ token, password, privacyPolicyVersion });
+    t.http.post('/invitations/accept').send({ ...AGREED, token, password, privacyPolicyVersion });
   const status = async (id: string) => (await t.get(`/employees/${id}`, owner)).body.status;
   const actions = async (s = owner) => (await t.db.withContext(s.ctx, (trx) =>
     trx.selectFrom('audit.audit_log').select(['action', 'details']).orderBy('id').execute()));
@@ -256,7 +256,7 @@ describe('Employés : création et invitations', () => {
     const OWN = 'Choisi-Par-Moi-2026';
     const preview = async (token: string) => (await t.http.post('/invitations/preview').send({ token })).body;
     const confirm = (token: string, body: object = {}) =>
-      t.http.post('/invitations/confirm').send({ token, privacyPolicyVersion: PRIVACY_POLICY_VERSION, ...body });
+      t.http.post('/invitations/confirm').send({ token, ...AGREED, ...body });
     const login = (email: string, password: string) => t.http.post('/auth/login').send({ email, password });
     const change = (s: Session, body: object) => t.post('/auth/change-password', s, body);
     const expire = (email: string) => asOwner('update platform.user_account set temporary_password_expires_at = now() where email = $1', [email]);

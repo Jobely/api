@@ -82,7 +82,7 @@ Offres (24/12/2026), identiques pour tous les pays : Basique 15 €/10, Startup 
 pour le moment. Mentions de facture : à confirmer.
 `billing.paid_period` est la seule source de vérité du payé ; seule `billing.settle_invoice` y écrit, uniquement via
 `billing.record_payment` (rôle `jobly_billing`), après relecture du paiement chez le prestataire. `DbService.withAdmin` est réservé à
-`src/admin`, `DbService.withBilling` à `src/payments`, `DbService.withScheduler` à `src/reminders`, au crédit des congés, aux rappels, à l'envoi et à l'effacement des notifications, à l'effacement des conversations avec Jobe, à la surveillance des sauvegardes. `PAYMENT_PROVIDER=test` est refusé en production.
+`src/admin`, `DbService.withBilling` à `src/payments`, `DbService.withScheduler` à `src/reminders`, au crédit des congés, aux rappels, à l'envoi et à l'effacement des notifications, à l'effacement des conversations avec Jobe, à la suppression des entreprises, à la surveillance des sauvegardes. `PAYMENT_PROVIDER=test` est refusé en production.
 FedaPay : XOF et mobile money uniquement (clients en euros non encaissables pour l'instant), frais à la charge de Jobely, pas de prélèvement automatique, clé `sk_live` exigée en
 production et `sk_sandbox` ailleurs.
 Politique de confidentialité servie et versionnée par l'API (brouillon à valider par un juriste) : l'invité doit cocher « J'ai lu ». L'écran web de l'espace admin viendra dans un projet séparé.
@@ -185,6 +185,10 @@ CSV : `src/common/csv.ts` ; fichier à télécharger : `src/common/download.ts`.
 
 **Revue de sécurité** (branche `feature/revue-securite`, partie de `feature/retour-paiement`, sans migration) : résultats, risques acceptés et ordre de mise en ligne dans le README. Une nouvelle route est contrôlée d'office par `test/routes.e2e-spec.ts` :
 ne l'ajouter à `PUBLIC` ou `EMPLOYEE` que si c'est voulu, et écrire son attaque si elle prend un identifiant. Une erreur imprévue ne s'écrit que par `describeError`, jamais avec `logger.error(e)`.
+
+**Suppression de compte et preuve d'accord** (branche `feature/suppression-compte`, partie de `feature/revue-securite`, migration 049, fait, relié). Compte simple : effacé aussitôt, la fiche reste à l'entreprise ; seul propriétaire : entreprise et compte 30 jours plus tard,
+annulable, factures payées gardées. Règles dans `platform.delete_own_account` / `purge_next_company` seulement ; détail dans le README. `membership.account_deleted_at` : compte effacé, à traiter comme une fiche sans compte (`platform.current_member`).
+Nouvelle table d'entreprise : lui donner `company_id`, elle sera vidée d'office. Nouvelle donnée propre à la personne (`user_id` ou `membership_id`) : l'ajouter à `erase_personal` ou `erase_account`. Textes légaux dans `src/legal`, une version par changement de fond.
 
 ## À faire ensuite (ordre convenu)
 1. ~~Valider le déploiement Railway et relier `Jobely/api`~~ : fait.

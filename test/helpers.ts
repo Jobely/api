@@ -25,8 +25,12 @@ import { TokenService } from '../src/auth/token.service';
 import { loadEnv } from '../src/config/env';
 import { DbService } from '../src/database/db.service';
 import { EmailMessage, EmailSender } from '../src/email/email-sender';
+import { PRIVACY_POLICY_VERSION } from '../src/legal/privacy-policy';
+import { TERMS_VERSION } from '../src/legal/terms';
 import type { RequestContext } from '../src/database/request-context';
 
+/** Versions affichées et acceptées à la création d'un compte. */
+export const AGREED = { termsVersion: TERMS_VERSION, privacyPolicyVersion: PRIVACY_POLICY_VERSION };
 export const PASSWORD = 'Motdepasse-Solide-2026';
 export const uniq = () => `${Date.now()}${Math.floor(Math.random() * 1e6)}`;
 
@@ -99,7 +103,7 @@ export async function createTestApp(controllers: Type[] = []) {
     async registerCompany({ verified = true } = {}): Promise<Session> {
       const r = await http.post('/auth/register-company').send({
         legalName: 'Atelier SARL', displayName: 'Atelier', countryCode: 'TG', currency: 'XOF', timezone: 'Africa/Lome',
-        ownerFirstName: 'Amina', ownerLastName: 'Koffi', email: `owner${uniq()}@demo.test`, password: PASSWORD,
+        ownerFirstName: 'Amina', ownerLastName: 'Koffi', email: `owner${uniq()}@demo.test`, password: PASSWORD, ...AGREED,
       });
       expect(r.status).toBe(201);
       const s = session(r.body.accessToken);

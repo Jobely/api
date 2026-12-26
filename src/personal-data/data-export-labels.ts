@@ -4,7 +4,7 @@ import type { CorrectableField } from './dto/data-request.dto';
 /** Textes de l'export ; les libellés de paie viennent de src/payroll/pay-labels.ts. Un code inconnu est écrit tel quel. */
 interface Labels {
   title: string; file: string; generated: (date: string) => string; separator: string;
-  account: { title: string; email: string; confirmed: string; toConfirm: string; since: string; policy: string };
+  account: { title: string; email: string; confirmed: string; toConfirm: string; since: string; policy: string; terms: string };
   person: { title: string; leftOn: string; department: string; groups: string; roles: string; fields: Record<CorrectableField, string> };
   hours: { title: string; columns: string[]; none: string; pause: (min: number) => string; cancelled: string; status: Record<string, string> };
   leave: { title: string; columns: string[]; none: string; days: (n: string) => string; status: Record<string, string>; balances: string; movements: string; movementColumns: string[]; types: Record<string, string> };
@@ -19,7 +19,7 @@ interface Labels {
 export const EXPORT_LABELS: Record<DocumentLang, Labels> = {
   fr: {
     title: 'Mes données personnelles', file: 'mes-donnees', generated: (d) => `Export du ${d}`, separator: '\u00a0: ',
-    account: { title: 'Compte', email: 'Adresse e-mail', confirmed: 'confirmée', toConfirm: 'à confirmer', since: 'Compte créé le', policy: 'Politique de confidentialité lue' },
+    account: { title: 'Compte', email: 'Adresse e-mail', confirmed: 'confirmée', toConfirm: 'à confirmer', since: 'Compte créé le', policy: 'Politique de confidentialité lue', terms: 'Conditions d\'utilisation acceptées' },
     person: { title: 'Fiche', leftOn: 'Date de départ', department: 'Département', groups: 'Groupes', roles: 'Responsabilités', fields: {
       firstName: 'Prénom', lastName: 'Nom', jobTitle: 'Poste', workEmail: 'E-mail professionnel', workPhone: 'Téléphone professionnel', employeeNumber: 'Matricule', hiredOn: 'Date d\'arrivée' } },
     hours: { title: 'Heures déclarées', columns: ['Date', 'Horaires', 'Activités et commentaire', 'État', 'Durée'], none: 'Aucune heure déclarée.', pause: (m) => `pause ${m} min`, cancelled: 'Annulée',
@@ -38,7 +38,7 @@ export const EXPORT_LABELS: Record<DocumentLang, Labels> = {
   },
   en: {
     title: 'My personal data', file: 'my-data', generated: (d) => `Exported on ${d}`, separator: ': ',
-    account: { title: 'Account', email: 'E-mail address', confirmed: 'confirmed', toConfirm: 'to be confirmed', since: 'Account created on', policy: 'Privacy policy read' },
+    account: { title: 'Account', email: 'E-mail address', confirmed: 'confirmed', toConfirm: 'to be confirmed', since: 'Account created on', policy: 'Privacy policy read', terms: 'Terms of use accepted' },
     person: { title: 'Employee file', leftOn: 'Departure date', department: 'Department', groups: 'Groups', roles: 'Responsibilities', fields: {
       firstName: 'First name', lastName: 'Last name', jobTitle: 'Position', workEmail: 'Work e-mail', workPhone: 'Work phone', employeeNumber: 'Employee number', hiredOn: 'Start date' } },
     hours: { title: 'Hours logged', columns: ['Date', 'Times', 'Activities and comment', 'Status', 'Duration'], none: 'No hours logged.', pause: (m) => `${m} min break`, cancelled: 'Cancelled',

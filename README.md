@@ -115,6 +115,7 @@ docker run --rm -v ~/jobely-sauvegarde.key:/cle:ro -v ~/Downloads:/copies:ro -e 
 5. Démarrer l'API sur cette base avec **`AUTOMATIC_TASKS=off`** : aucun rappel ni notification ne part. Se connecter et vérifier.
 6. Reprendre ce qui manque depuis la copie (`check-restore.js` donne l'heure exacte) :
    - **Paiements** : comparer avec le tableau de bord FedaPay. Paiement commencé avant la copie : l'application le fait relire. Paiement inconnu de la base : aucun outil ne le reprend encore ; le rembourser chez FedaPay et refaire l'abonnement avec le client.
+   - **Comptes et entreprises supprimés depuis la copie** : ils sont revenus. Chercher « Compte supprimé » et « Entreprise supprimée » dans les journaux de l'API depuis l'heure de la copie (identifiants seulement), puis recommencer ces suppressions avant d'ouvrir.
    - **Départs et droits retirés** : prévenir chaque entreprise, elles doivent les refaire. Le journal de cette période est perdu.
    - **Clôtures, paies validées, versements** : à vérifier par chaque entreprise.
 7. Basculer `DATABASE_URL` et `MIGRATION_DATABASE_URL`, retirer `AUTOMATIC_TASKS`. Un rappel d'abonnement déjà envoyé peut repartir une fois.
@@ -446,9 +447,20 @@ Assistant des responsables (`src/assistant`, migration 048). Plan validé en 3 l
 - Un remboursement fait dans le tableau de bord FedaPay ne modifie pas l'abonnement.
 
 ## Confidentialité et contact
-- `GET /legal/privacy-policy` sert le texte (français, anglais) écrit dans `src/legal/privacy-policy.ts`. Il est **versionné** : l'invité coche « J'ai lu », l'application renvoie la version affichée, et elle est conservée dans `platform.invitation.privacy_policy_version`. Version dépassée : 409 `privacy_policy_changed`.
-- **Le texte actuel est un brouillon.** Avant l'ouverture au public : relecture par un juriste, raison sociale, durées de conservation, et déclaration préalable à l'IPDCP (loi togolaise n° 2019-014).
+- `GET /legal/terms` (conditions d'utilisation) et `GET /legal/privacy-policy` servent les textes, en français et en anglais, écrits dans `src/legal`. Le site, l'application et la page d'invitation affichent ces mêmes textes.
+- **Preuve d'accord** (`platform.consent_record`, migration 049) : l'inscription et l'invitation renvoient les versions affichées (`termsVersion`, `privacyPolicyVersion`) ; elles sont gardées avec la date, et l'API ne peut ni les modifier ni les effacer. Version dépassée : 409 `terms_changed` ou `privacy_policy_changed`, la personne relit. **Changer un texte de fond = changer sa version.** Pas encore fait : redemander l'accord à ceux qui ont déjà un compte.
+- **Les deux textes sont des brouillons.** Avant l'ouverture au public : relecture par un juriste, raison sociale, adresse et immatriculation de l'éditeur, droit applicable et tribunal, limites de responsabilité, durées de conservation, et déclaration préalable à l'IPDCP (loi togolaise n° 2019-014).
 - `GET /reference/contact` renvoie `CONTACT_EMAIL` ; l'application ouvre la messagerie de l'appareil. Absente : 503 `contact_not_configured`.
+
+### Supprimer son compte
+Exigé par Google Play et l'App Store. Règles dans la migration 049, code dans `src/account-deletion`.
+- **Compte simple** : effacé aussitôt (adresse, mot de passe, codes, appareils, connexions, notifications, échanges avec Jobe). La fiche, les heures, les absences et la paie restent à l'entreprise ; les RH et le propriétaire sont prévenus. L'appartenance reste, vide, pour que l'historique garde le nom inscrit sur la fiche. Réinvitée, la personne retrouve sa fiche avec un compte neuf et le seul rôle `employee`.
+- **Seul propriétaire** : l'entreprise et le compte partent ensemble, **30 jours** plus tard (`DELETION_DAYS`). D'ici là tout fonctionne, sauf payer (409 `company_deletion_planned`) ; chacun est prévenu (`GET /me` → `deletion`), et celui qui l'a demandé peut annuler.
+- **Au jour dit**, `company-purge.service.ts` appelle `platform.purge_next_company` : toute table portant `company_id` est vidée, un nouveau module n'a rien à y ajouter. Les comptes qui n'ont plus d'entreprise disparaissent. Une entreprise qui a déjà payé garde son nom et ses factures, rien d'autre.
+- C'est la seule exception aux tables en ajout seul (`app.purging()`), et l'API ne peut pas l'obtenir elle-même.
+- **Sans être connecté** (`POST /auth/delete-account`) : page du site, et personne partie de son entreprise. Mêmes contrôles que la connexion.
+- Une copie de sauvegarde garde une donnée effacée jusqu'à six mois : voir « Restaurer », étape 6.
+- Choix faits sans demander, à confirmer avec l'avocat : les 30 jours, la conservation des factures, et la fiche qui reste à l'entreprise.
 
 ### Mes données
 - **Exporter** (`GET /me/export`) : un PDF lisible, créé à la demande et jamais conservé. Mot de passe confirmé exigé ; l'application le redemande à chaque export. Contenu : compte, fiche, groupes, responsabilités, heures, absences, soldes et mouvements, paies **validées** et versements, ses demandes, appareils et connexions des 12 derniers mois, conversation avec Jobe. Absents, et le document le dit : les échanges sur une déclaration ou une absence, et la paie en préparation. Reste possible quand l'abonnement est terminé.
@@ -549,6 +561,8 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 | GET | `/leave/absences?from=&to=` | Absences accordées de l'équipe, 92 jours au plus |
 | POST | `/auth/password-reset`, `/auth/password-reset/verify`, `/auth/password-reset/complete` | Mot de passe oublié : demander un code (`email`), le vérifier (`email`, `code` → `resetToken`), choisir le mot de passe (`resetToken`, `newPassword`) |
 | POST | `/me/email/code`, `/me/email/verify` | Vérifier son adresse : envoyer un code (`email` facultatif pour corriger l'adresse), le saisir (`code`) |
+| GET, POST, DELETE | `/me/deletion` | Effet de la suppression de son compte ; la demander (mot de passe confirmé) ; l'annuler |
+| POST | `/auth/delete-account` | Public : supprime son compte sans être connecté (`email`, `password`, `code` si protégé) |
 | GET | `/me/export?lang=` | Ses données en PDF (mot de passe confirmé) |
 | GET, POST | `/me/data-requests` | Sa fiche et ses demandes ; en envoyer une (`field` et `value`, ou `message` seul) |
 | POST | `/me/data-requests/:id/withdraw` | Retire sa demande |
@@ -584,7 +598,7 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 | PUT | `/assistant/settings` | Active ou désactive Jobe (`enabled`), propriétaire seulement |
 | GET | `/reference/countries` | Public : pays, devise et fuseaux de l'inscription (`lang` = `fr` ou `en`) |
 | GET | `/reference/contact` | Public : adresse de l'équipe Jobely |
-| GET | `/legal/privacy-policy` | Public : politique de confidentialité versionnée (`lang` = `fr` ou `en`) |
+| GET | `/legal/terms`, `/legal/privacy-policy` | Public : conditions d'utilisation et politique de confidentialité, versionnées (`lang` = `fr` ou `en`) |
 | POST | `/admin/auth/login`, `/admin/auth/logout` | Connexion admin (`email`, `password`, `code`) |
 | GET | `/admin/plans`, `/entitlements`, `/currencies`, `/regions`, `/settings` | Catalogue complet (préfixe `/admin`) |
 | POST, PATCH | `/admin/plans`, `/admin/plans/:id` | Crée ou modifie une formule |
@@ -635,7 +649,7 @@ Dans cet ordre. Chaque étape demande l'accord du propriétaire du projet ; un e
 7. **Même contrôle pour l'application** : se connecter à l'API publique et lire son adresse dans « Mes appareils » ; recommencer en envoyant un faux `X-Forwarded-For` : l'adresse affichée ne doit pas changer.
 8. **Essais réels** : un e-mail reçu, un paiement et son retour, une notification sur un vrai téléphone, une question à Jobe, Safari et Firefox.
 9. **Application** : signature propre à la publication (elle est encore signée avec la clé de développement), puis Play Store et App Store, et `PLAY_STORE_URL` / `APP_STORE_URL`.
-10. Avant le premier vrai client : politique de confidentialité relue par un juriste, déclaration IPDCP, mentions du vendeur sur les factures.
+10. Avant le premier vrai client : conditions d'utilisation et politique de confidentialité relues par un juriste, déclaration IPDCP, mentions du vendeur sur les factures.
 
 ## Décisions et limites connues
 - **Ajouts au schéma v0.1** : migration 013 (fonctions `find_session_by_refresh_hash`, `revoke_session_family`, nécessaires au refresh car la RLS de `device_session` exige l'utilisateur) ; migration 014 (rôle `jobly_api`).

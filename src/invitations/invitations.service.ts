@@ -14,7 +14,9 @@ import { DbService, Trx } from '../database/db.service';
 import type { RequestContext } from '../database/request-context';
 import { lockEmployeeInScope } from '../employees/employee-scope';
 import { EmailSender } from '../email/email-sender';
+import { assertCurrentTexts, recordConsent } from '../legal/consent';
 import { PRIVACY_POLICY_VERSION } from '../legal/privacy-policy';
+import { TERMS_VERSION } from '../legal/terms';
 import type { AcceptInvitationDto, ConfirmInvitationDto, InviteEmployeeDto } from './dto/invitation.dto';
 import { invitationEmail } from './invitation-email';
 
@@ -72,7 +74,7 @@ export class InvitationsService {
       if (!email) throw apiError.invalidField('email', 'isNotEmpty');
 
       const checks = await sql<{ taken: boolean; sent: number; company_name: string }>`
-        select exists (select 1 from hr.employee o where o.work_email = ${email} and o.membership_id is not null and o.id <> ${employeeId}) as taken,
+        select exists (select 1 from hr.employee o where o.work_email = ${email} and platform.current_member(o.membership_id) is not null and o.id <> ${employeeId}) as taken,
                (select count(*)::int from platform.invitation i
                  where i.delivery = 'email' and i.created_at > now() - interval '24 hours') as sent,
                (select c.display_name from platform.company c where c.id = ${ctx.companyId}) as company_name`.execute(trx);
@@ -90,7 +92,7 @@ export class InvitationsService {
                 now() + make_interval(days => ${VALIDITY_DAYS}), ${dto.delivery})
         returning id, expires_at`.execute(trx);
       await sql`update hr.employee
-                   set status = case when status = 'active' and membership_id is null then 'pending' else status end,
+                   set status = case when status = 'active' and platform.current_member(membership_id) is null then 'pending' else status end,
                        work_email = coalesce(work_email, ${email})
                  where id = ${employeeId}`.execute(trx);
       await writeAudit(trx, ctx, {
@@ -140,7 +142,7 @@ export class InvitationsService {
       companyName: i.company_name, firstName: i.first_name, email: i.email,
       expiresAt: i.expires_at.toISOString(), accountExists: i.user_id !== null,
       passwordPending: i.password_pending, // déjà acceptée : un nouveau mot de passe provisoire peut être demandé
-      privacyPolicyVersion: PRIVACY_POLICY_VERSION, // à renvoyer à l'acceptation
+      privacyPolicyVersion: PRIVACY_POLICY_VERSION, termsVersion: TERMS_VERSION, // à renvoyer à l'acceptation
       apps: { ios: this.env.appStoreUrl ?? null, android: this.env.playStoreUrl ?? null }, // null : pas encore publiée
     };
   }
@@ -148,7 +150,7 @@ export class InvitationsService {
   /** Accepte l'invitation et ouvre la session. Un compte existant doit prouver son mot de passe actuel. */
   async accept(dto: AcceptInvitationDto, meta: ClientMeta): Promise<SessionResponse> {
     const invitation = await this.find(dto.token);
-    if (dto.privacyPolicyVersion !== PRIVACY_POLICY_VERSION) throw apiError.privacyPolicyChanged();
+    assertCurrentTexts(dto);
     let userId: string | null = null;
     let secondFactor = false;
     let passwordHash: string | null = null;
@@ -160,10 +162,7 @@ export class InvitationsService {
       passwordHash = await argon2.hash(dto.password, { type: argon2.argon2id });
     }
 
-    const { rows } = await sql<{ o_user_id: string; o_company_id: string; o_membership_id: string; o_company_name: string }>`
-      select * from platform.accept_invitation(${this.tokens.hashRefreshToken(dto.token)}, ${userId}::uuid, ${passwordHash}::text, ${PRIVACY_POLICY_VERSION}::text)`
-      .execute(this.db.kysely).catch((e) => { throw mapPgError(e); });
-    const r = rows[0];
+    const r = await this.join(this.tokens.hashRefreshToken(dto.token), userId, passwordHash);
     return this.auth.openSession(r.o_user_id, r.o_company_id, r.o_membership_id, r.o_company_name, meta, secondFactor);
   }
 
@@ -173,26 +172,38 @@ export class InvitationsService {
    */
   async confirm(dto: ConfirmInvitationDto, meta: ClientMeta): Promise<ConfirmationResponse> {
     const invitation = await this.find(dto.token);
-    if (dto.privacyPolicyVersion !== PRIVACY_POLICY_VERSION) throw apiError.privacyPolicyChanged();
+    assertCurrentTexts(dto);
     const tokenHash = this.tokens.hashRefreshToken(dto.token);
 
     if (invitation.user_id && !invitation.password_pending) {
       if (!dto.password) throw apiError.invalidField('password', 'isNotEmpty');
       const userId = await this.existingAccount(invitation, dto.password, meta);
-      await sql`select 1 from platform.accept_invitation(${tokenHash}, ${userId}::uuid, null::text, ${PRIVACY_POLICY_VERSION}::text)`
-        .execute(this.db.kysely).catch((e) => { throw mapPgError(e); });
+      await this.join(tokenHash, userId, null);
       return { email: invitation.email, temporaryPassword: null, expiresAt: null };
     }
 
     const password = temporaryPassword();
     const hash = await argon2.hash(password, { type: argon2.argon2id });
-    const { rows } = await sql<{ o_email: string; o_expires_at: Date }>`
-      select * from platform.accept_invitation_temporary(${tokenHash}, ${hash}, ${PRIVACY_POLICY_VERSION}, ${TEMPORARY_PASSWORD_DAYS}::int)`
-      .execute(this.db.kysely).catch((e) => { throw mapPgError(e); });
-    return { email: rows[0].o_email, temporaryPassword: password, expiresAt: rows[0].o_expires_at.toISOString() };
+    const accepted = await this.db.kysely.transaction().execute(async (trx) => {
+      const { rows: [r] } = await sql<{ o_email: string; o_expires_at: Date; o_user_id: string; o_company_id: string }>`
+        select * from platform.accept_invitation_temporary(${tokenHash}, ${hash}, ${PRIVACY_POLICY_VERSION}, ${TEMPORARY_PASSWORD_DAYS}::int)`.execute(trx);
+      await recordConsent(trx, r.o_company_id, r.o_user_id);
+      return r;
+    }).catch((e) => { throw mapPgError(e); });
+    return { email: accepted.o_email, temporaryPassword: password, expiresAt: accepted.o_expires_at.toISOString() };
   }
 
   // ------------------------------------------------------------------ interne
+  /** Donne l'accès et garde l'accord, ensemble ou pas du tout. */
+  private join(tokenHash: Buffer, userId: string | null, passwordHash: string | null) {
+    return this.db.kysely.transaction().execute(async (trx) => {
+      const { rows: [r] } = await sql<{ o_user_id: string; o_company_id: string; o_membership_id: string; o_company_name: string }>`
+        select * from platform.accept_invitation(${tokenHash}, ${userId}::uuid, ${passwordHash}::text, ${PRIVACY_POLICY_VERSION}::text)`.execute(trx);
+      await recordConsent(trx, r.o_company_id, r.o_user_id);
+      return r;
+    }).catch((e) => { throw mapPgError(e); });
+  }
+
   /**
    * Un compte encore protégé par un mot de passe provisoire ne peut rejoindre aucune autre entreprise :
    * celle qui l'a créé peut encore renouveler ce mot de passe.

@@ -11,6 +11,7 @@ const SUBSCRIPTION_ERRORS: Record<string, string> = {
   region_unavailable: 'L\'abonnement n\'est pas encore proposé dans votre pays.',
   invoice_not_payable: 'Cette demande de paiement n\'est plus valable.',
   payment_in_progress: 'Une page de paiement est déjà en cours d\'ouverture.',
+  company_deletion_planned: 'Cette entreprise va être supprimée : annulez la suppression avant de payer.',
   price_unavailable: 'Cette formule n\'a pas de prix pour cette période.',
 };
 

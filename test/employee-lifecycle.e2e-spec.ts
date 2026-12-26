@@ -1,6 +1,5 @@
-import { createTestApp, PASSWORD, Session, TestApp, uniq } from './helpers';
+import { AGREED, createTestApp, PASSWORD, Session, TestApp, uniq } from './helpers';
 import { sql } from 'kysely';
-import { PRIVACY_POLICY_VERSION } from '../src/legal/privacy-policy';
 
 describe('Employés : modification, archivage et réintégration', () => {
   let t: TestApp;
@@ -87,7 +86,7 @@ describe('Employés : modification, archivage et réintégration', () => {
       const email = await emailOf(other);
       const id = await t.addEmployee(owner);
       const link = (await t.post(`/employees/${id}/invitation`, owner, { delivery: 'link', email })).body.link;
-      expect((await t.http.post('/invitations/accept').send({ token: link.split('#token=')[1], password: PASSWORD, privacyPolicyVersion: PRIVACY_POLICY_VERSION })).status).toBe(200);
+      expect((await t.http.post('/invitations/accept').send({ token: link.split('#token=')[1], password: PASSWORD, ...AGREED })).status).toBe(200);
       expect((await archive(id)).status).toBe(200);
       expect((await t.get('/employees', other)).status).toBe(200);
     });

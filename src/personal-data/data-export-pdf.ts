@@ -9,7 +9,7 @@ import { CORRECTABLE, CorrectableField } from './dto/data-request.dto';
 export interface PersonalData {
   company: string;
   today: string;
-  account: { email: string; confirmed: boolean; since: string; policy: string | null };
+  account: { email: string; confirmed: boolean; since: string; policy: string | null; terms: string | null };
   person: Record<CorrectableField, string | null> & { leftOn: string | null; department: string | null; groups: string[]; roles: string[] };
   hours: { date: string; start: string; end: string; breakMinutes: number; minutes: number; status: string; cancelled: boolean; categories: string[]; activity: string | null; comment: string | null }[];
   leaves: { start: string; end: string; days: number; status: string; comment: string | null; answer: string | null; type: string }[];
@@ -42,6 +42,7 @@ export function renderExport(data: PersonalData, lang: DocumentLang): Promise<Bu
   pdf.section(t.account.title);
   fact(t.account.email, `${data.account.email} (${data.account.confirmed ? t.account.confirmed : t.account.toConfirm})`);
   fact(t.account.since, displayDate(data.account.since, lang));
+  fact(t.account.terms, data.account.terms);
   fact(t.account.policy, data.account.policy);
 
   pdf.section(t.person.title);

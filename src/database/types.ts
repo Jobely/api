@@ -42,6 +42,8 @@ export interface CompanyTable {
   default_timezone: string;
   default_currency: string;
   status: string;
+  deletion_at: Date | null;
+  deletion_requested_by: string | null;
 }
 
 export interface MembershipTable {

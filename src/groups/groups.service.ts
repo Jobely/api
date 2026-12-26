@@ -122,7 +122,7 @@ export class GroupsService {
   private async assertPeople(trx: Trx, field: string, ids: string[]): Promise<Map<string, string | null>> {
     if (ids.length === 0) return new Map();
     const { rows } = await sql<{ id: string; membership_id: string | null }>`
-      select id, membership_id from hr.employee where id in (${sql.join(ids)}) and status <> 'archived' order by id for update`.execute(trx);
+      select id, platform.current_member(membership_id) as membership_id from hr.employee where id in (${sql.join(ids)}) and status <> 'archived' order by id for update`.execute(trx);
     if (rows.length !== ids.length) throw apiError.invalidField(field, 'exists');
     return new Map(rows.map((r) => [r.id, r.membership_id]));
   }

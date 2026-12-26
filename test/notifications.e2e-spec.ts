@@ -1,7 +1,6 @@
 import { sql } from 'kysely';
 import { NotificationPurgeService } from '../src/notifications/notification-purge.service';
-import { PRIVACY_POLICY_VERSION } from '../src/legal/privacy-policy';
-import { asOwner, createTestApp, PASSWORD, Session, TestApp, uniq } from './helpers';
+import { AGREED, asOwner, createTestApp, PASSWORD, Session, TestApp, uniq } from './helpers';
 
 type Member = Session & { employeeId: string };
 interface Item { id: string; kind: string; read: boolean; count: number; person: { id: string } | null; subjectId: string | null; data: Record<string, unknown> }
@@ -175,7 +174,7 @@ describe('Notifications, lot 1 : dans l\'application (e2e)', () => {
     const id = await t.addEmployee(owner);
     const invited = await t.post(`/employees/${id}/invitation`, owner, { delivery: 'link', email: `invite${uniq()}@demo.test` });
     const token = new URL(invited.body.link).hash.replace('#token=', '');
-    const accepted = await t.http.post('/invitations/accept').send({ token, password: PASSWORD, privacyPolicyVersion: PRIVACY_POLICY_VERSION });
+    const accepted = await t.http.post('/invitations/accept').send({ token, password: PASSWORD, ...AGREED });
     expect(accepted.status).toBe(200);
     expect((await inbox(owner)).items[0]).toMatchObject({ kind: 'team.invitation_accepted', person: { id } });
     expect((await inbox(hr)).items[0].kind).toBe('team.invitation_accepted');

@@ -187,7 +187,7 @@ describe('Double authentification', () => {
       expect(invitation.status).toBeLessThan(300);
       const token = new URL(invitation.body.link).hash.slice('#token='.length);
       const { body: preview } = await t.http.post('/invitations/preview').send({ token });
-      const accept = (over: object = {}) => t.http.post('/invitations/accept').send({ token, password: PASSWORD, privacyPolicyVersion: preview.privacyPolicyVersion, ...over });
+      const accept = (over: object = {}) => t.http.post('/invitations/accept').send({ token, password: PASSWORD, privacyPolicyVersion: preview.privacyPolicyVersion, termsVersion: preview.termsVersion, ...over });
       expect(answer(await accept())).toEqual([403, 'mfa_code_required']);
       expect(answer(await accept({ code: wrong(secret) }))).toEqual([400, 'code_invalid']);
       const ok = await accept({ code: await freshCode(secret) });

@@ -24,6 +24,10 @@ export class RegisterCompanyDto {
   @ApiProperty() @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) ownerLastName: string;
   @ApiProperty() @Transform(trimLower) @IsEmail() @MaxLength(254) email: string;
   @ApiProperty() @IsString() @MinLength(12) @MaxLength(128) @Matches(/[A-Z]/) @Matches(/[0-9]/) password: string;
+  @ApiProperty({ description: 'Version des conditions d\'utilisation affichées et acceptées (GET /legal/terms).' })
+  @IsString() @MinLength(1) @MaxLength(40) termsVersion: string;
+  @ApiProperty({ description: 'Version de la politique de confidentialité affichée (GET /legal/privacy-policy).' })
+  @IsString() @MinLength(1) @MaxLength(40) privacyPolicyVersion: string;
 }
 
 export class LoginDto {
