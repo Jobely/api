@@ -85,7 +85,7 @@ pour le moment. Mentions de facture : à confirmer.
 `src/admin`, `DbService.withBilling` à `src/payments`, `DbService.withScheduler` à `src/reminders`, au crédit des congés, aux rappels, à l'envoi et à l'effacement des notifications, à l'effacement des conversations avec Jobe, à la suppression des entreprises, à la surveillance des sauvegardes. `PAYMENT_PROVIDER=test` est refusé en production.
 FedaPay : XOF et mobile money uniquement (clients en euros non encaissables pour l'instant), frais à la charge de Jobely, pas de prélèvement automatique, clé `sk_live` exigée en
 production et `sk_sandbox` ailleurs.
-Politique de confidentialité servie et versionnée par l'API (brouillon à valider par un juriste) : l'invité doit cocher « J'ai lu ». L'écran web de l'espace admin viendra dans un projet séparé.
+Politique de confidentialité servie et versionnée par l'API (brouillon à valider par un juriste) : l'invité doit cocher « J'ai lu ». L'écran web de l'espace admin est le dépôt `Jobely/admin`.
 
 **Module heures** (branche `feature/pointage`, partie de `feature/abonnements`), plan validé en 3 lots : 1. déclarer (fait, relié à
 l'application) ; 2. valider, contester, demander une correction, nommer les chefs d'équipe, saisir pour un autre (fait, relié) ; 3. clôture mensuelle (fait, relié).
@@ -189,6 +189,10 @@ ne l'ajouter à `PUBLIC` ou `EMPLOYEE` que si c'est voulu, et écrire son attaqu
 **Suppression de compte et preuve d'accord** (branche `feature/suppression-compte`, partie de `feature/revue-securite`, migration 049, fait, relié). Compte simple : effacé aussitôt, la fiche reste à l'entreprise ; seul propriétaire : entreprise et compte 30 jours plus tard,
 annulable, factures payées gardées. Règles dans `platform.delete_own_account` / `purge_next_company` seulement ; détail dans le README. `membership.account_deleted_at` : compte effacé, à traiter comme une fiche sans compte (`platform.current_member`).
 Nouvelle table d'entreprise : lui donner `company_id`, elle sera vidée d'office. Nouvelle donnée propre à la personne (`user_id` ou `membership_id`) : l'ajouter à `erase_personal` ou `erase_account`. Textes légaux dans `src/legal`, une version par changement de fond.
+
+**Back-office** (branche `feature/admin-plateforme`, partie de `feature/suppression-compte`, migration 050, fait ; site : dépôt `Jobely/admin`). Rôles de l'équipe, journal, entreprises, tableau de bord ; règles et tableau des droits dans le README, « Espace admin ».
+Nouvelle route `/admin` qui écrit : `@NeedsRight` obligatoire, sinon refusée à tous. Les entreprises se lisent par `billing.admin_*` seulement, sans aucune donnée RH ni adresse.
+Choix faits sans demander, à confirmer : tableau des droits ; `viewer` par défaut à la création ; ni e-mail du propriétaire ni effectif ; mois en temps universel ; relevé anonyme des inscriptions et suppressions (`platform.growth_event`).
 
 ## À faire ensuite (ordre convenu)
 1. ~~Valider le déploiement Railway et relier `Jobely/api`~~ : fait.

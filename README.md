@@ -55,7 +55,7 @@ export MIGRATION_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/jobl
        JOBLY_API_DB_PASSWORD=test-password-0123456789-abcdef
 pnpm build && pnpm migrate && pnpm test   # build : la commande create-admin testée utilise dist/
 ```
-Les tests e2e couvrent : FedaPay (faux serveur local : création, signature, statuts, devises, pannes ; aucun appel réel), paiement (page, webhook signé, rejeu, montant inexact, double paiement, droits), abonnement (accès par date, changements, factures, droits en base), espace admin (accès, étanchéité, formules, régions, prix), permissions, blocage par abonnement, page d'invitation et mot de passe provisoire, inscription, login, verrouillage, renouvellement de session (réponse perdue, appels simultanés, jeton copié, fermeture au même instant), logout, validation, isolation entre entreprises.
+Les tests e2e couvrent : FedaPay (faux serveur local : création, signature, statuts, devises, pannes ; aucun appel réel), paiement (page, webhook signé, rejeu, montant inexact, double paiement, droits), abonnement (accès par date, changements, factures, droits en base), espace admin (accès, étanchéité, formules, régions, prix, rôles, journal, entreprises, tableau de bord), permissions, blocage par abonnement, page d'invitation et mot de passe provisoire, inscription, login, verrouillage, renouvellement de session (réponse perdue, appels simultanés, jeton copié, fermeture au même instant), logout, validation, isolation entre entreprises.
 
 **Toutes les routes** (`test/routes.e2e-spec.ts`) : la liste vient de l'application elle-même, une nouvelle route est donc contrôlée sans rien ajouter. Le test échoue si elle répond sans jeton, à un simple employé, ou (route de paie, de responsabilités, d'abonnement) à un RH.
 L'ouvrir est une décision : l'écrire dans `PUBLIC` ou `EMPLOYEE`. Une route qui prend un identifiant doit aussi avoir son attaque dans `attacksOn` : le propriétaire d'une autre entreprise essaie, la base ne doit pas bouger, puis la même demande doit aboutir chez qui en a le droit.
@@ -472,7 +472,20 @@ Exigé par Google Play et l'App Store. Règles dans la migration 049, code dans 
 Réservé à l'équipe Jobely, sans lien avec les comptes clients : formules, limites, modules, régions, prix, durée d'essai et délai de grâce y sont des **données**, modifiables sans déploiement.
 - **Accès** : mot de passe Argon2id **et** code TOTP à usage unique ; session de 8 h, révocable, vérifiée à chaque requête ; verrouillage de 15 min après 5 échecs. Un jeton client n'ouvre aucune route `/admin`, et inversement.
 - **Base** : `DbService.withAdmin` bascule sur `jobly_platform_admin`, qui n'a aucun accès aux données RH et ne peut pas créer d'administrateur. Chaque modification est auditée (événement sans entreprise).
-- **Créer un administrateur** : dans le conteneur de l'API (`railway ssh -s api -e production`), lancer `node scripts/create-admin.js <e-mail>`. La commande demande un mot de passe (14 caractères minimum) puis le code affiché par l'application d'authentification ; rien n'est enregistré si le code est faux. `--reset` remplace les accès, `--disable` les coupe.
+- **Rôles** (`src/admin/admin-rights.ts`, relus à chaque requête, refus gardés au journal) :
+
+  | Rôle | Lire formules, paiements, entreprises, chiffres | Modifier le catalogue, clore un paiement | Réinitialiser une double authentification | Voir l'équipe et le journal | Changer les rôles et les accès |
+  |---|---|---|---|---|---|
+  | `owner` | oui | oui | oui | oui | oui |
+  | `manager` | oui | oui | oui | oui | non |
+  | `support` | oui | non | oui | non | non |
+  | `viewer` | oui | non | non | non | non |
+
+  Une route qui écrit doit porter `@NeedsRight(…)` ; sans lui, elle est refusée à tous. Nul ne change son propre accès (409 `own_admin_account`) : il reste donc toujours un `owner` actif. Les comptes créés avant la migration 050 sont `owner`.
+- **Entreprises et tableau de bord** : lus par les fonctions `billing.admin_*` seulement (migration 050). Elles rendent le nom, le pays, l'abonnement, les factures et les dates de suppression ; **ni employé, ni compte, ni adresse e-mail, ni effectif**. Ne rien y ajouter sans y réfléchir.
+- **Chiffres** : mois en temps universel ; deux devises ne s'additionnent jamais. *Client* : premier paiement. *Départ* : accès payé terminé, délai de grâce compris, et jamais repris ; une entreprise qui revient n'est plus comptée. `platform.growth_event` garde la date des inscriptions et des suppressions, sans identifiant, car une entreprise effacée sans avoir payé ne laisse aucune ligne ; les effacements antérieurs à la migration n'y figurent pas.
+- **Journal** (`GET /admin/audit`) : actions de l'équipe seulement. Les détails renvoyés sont choisis un par un dans `admin-team.service.ts`.
+- **Créer un administrateur** : dans le conteneur de l'API (`railway ssh -s api -e production`), lancer `node scripts/create-admin.js <e-mail>`. La commande demande un mot de passe (14 caractères minimum) puis le code affiché par l'application d'authentification ; rien n'est enregistré si le code est faux. `--reset` remplace les accès, `--disable` les coupe. `--role=owner|manager|support|viewer` choisit le rôle ; sans lui, `owner` s'il n'y en a aucun d'actif, sinon `viewer`, et `--reset` garde le rôle.
 - **`ADMIN_ENCRYPTION_KEY`** (`openssl rand -base64 32`) chiffre les secrets TOTP. Absente : 503 `admin_not_configured`. Perdue ou changée : refaire `--reset` pour chaque administrateur.
 
 **Régions et prix**
@@ -600,6 +613,12 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 | GET | `/reference/contact` | Public : adresse de l'équipe Jobely |
 | GET | `/legal/terms`, `/legal/privacy-policy` | Public : conditions d'utilisation et politique de confidentialité, versionnées (`lang` = `fr` ou `en`) |
 | POST | `/admin/auth/login`, `/admin/auth/logout` | Connexion admin (`email`, `password`, `code`) |
+| GET | `/admin/auth/me` | Compte connecté : adresse, rôle, droits, fin de session |
+| GET | `/admin/overview` | Tableau de bord : situation, inscriptions, clients, départs et suppressions sur 12 mois, revenus par devise |
+| GET | `/admin/companies` | Entreprises (`search`, `state`, `cursor`, `limit`) : abonnement seulement |
+| GET | `/admin/companies/:id` | Une entreprise : abonnement, factures, historique, suppression prévue |
+| GET, PATCH | `/admin/team`, `/admin/team/:id` | Équipe ; change un rôle ou un accès (`role`, `status`) |
+| GET | `/admin/audit` | Journal de l'équipe (`category`, `adminId`, `cursor`, `limit`) |
 | GET | `/admin/plans`, `/entitlements`, `/currencies`, `/regions`, `/settings` | Catalogue complet (préfixe `/admin`) |
 | POST, PATCH | `/admin/plans`, `/admin/plans/:id` | Crée ou modifie une formule |
 | PUT, DELETE | `/admin/plans/:id/entitlements/:key` | Fixe une limite ou un module ; revient à la valeur par défaut |

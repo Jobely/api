@@ -1,45 +1,12 @@
 process.env.ADMIN_ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString('base64');
 import { createTestApp, Session, TestApp, uniq } from './helpers';
-import { spawn } from 'child_process';
+import { ADMIN_PASSWORD, createAdmin, fromBase32, OWNER_URL } from './admin-account';
 import { sql } from 'kysely';
 import { Client } from 'pg';
 import { currentStep, matchTotp, totpCode } from '../src/common/totp';
 import { fromMinor, toMinor } from '../src/common/money';
 import { open, seal } from '../src/common/secret-box';
 import { loadEnv } from '../src/config/env';
-
-const OWNER_URL = process.env.MIGRATION_DATABASE_URL ?? 'postgresql://postgres:postgres@127.0.0.1:5432/jobly_e2e';
-const ADMIN_PASSWORD = 'Admin-Motdepasse-Solide-2026';
-
-const fromBase32 = (s: string) => {
-  const bits = [...s].map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('');
-  return Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)));
-};
-
-/** Exécute la vraie commande, en répondant à ses questions comme un humain. */
-function createAdmin(args: string[], opts: { password?: string; confirm?: string; badCode?: boolean; env?: object } = {}) {
-  return new Promise<{ code: number | null; output: string; secret?: Buffer }>((resolve) => {
-    const child = spawn('node', ['scripts/create-admin.js', ...args], { env: { ...process.env, MIGRATION_DATABASE_URL: OWNER_URL, ...opts.env } });
-    const password = opts.password ?? ADMIN_PASSWORD;
-    let output = '';
-    let secret: Buffer | undefined;
-    const answered = new Set<string>();
-    const reply = (prompt: string, answer: () => string) => {
-      if (output.includes(prompt) && !answered.has(prompt)) { answered.add(prompt); child.stdin.write(`${answer()}\n`); }
-    };
-    const read = (chunk: Buffer) => {
-      output += chunk;
-      const m = /Clé : ([A-Z2-7]{32})/.exec(output);
-      if (m) secret = fromBase32(m[1]);
-      reply('minimum) : ', () => password);
-      reply('Confirmer le mot de passe : ', () => opts.confirm ?? password);
-      reply('chiffres affiché : ', () => (opts.badCode ? '000000' : totpCode(secret!, currentStep() - 1)));
-    };
-    child.stdout.on('data', read);
-    child.stderr.on('data', read);
-    child.on('close', (code) => resolve({ code, output, secret }));
-  });
-}
 
 describe('Espace admin', () => {
   let t: TestApp;
@@ -63,8 +30,8 @@ describe('Espace admin', () => {
     owner = new Client({ connectionString: OWNER_URL });
     await owner.connect();
     email = `admin${uniq()}@demo.test`;
-    const r = await createAdmin([email]);
-    expect(r.output).toContain('Administrateur créé.');
+    const r = await createAdmin([email, '--role=owner']);
+    expect(r.output).toContain('Administrateur créé. Rôle : owner.');
     secret = r.secret!;
     const s = await login();
     expect(s.status).toBe(200);

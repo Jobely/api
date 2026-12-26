@@ -8,10 +8,13 @@ import { matchTotp } from '../common/totp';
 import { APP_ENV } from '../config/config.module';
 import type { AppEnv } from '../config/env';
 import { DbService, Trx } from '../database/db.service';
+import { type AdminRight, type AdminRole, rightsOf } from './admin-rights';
 import type { AdminLoginDto } from './dto/admin.dto';
 
 /** Identité d'un administrateur de la plateforme, sans lien avec un compte client. */
 export interface AdminContext { adminId: string; sessionId: string; ip?: string; userAgent?: string }
+/** Relue à chaque requête par AdminGuard. */
+export interface AdminIdentity extends AdminContext { email: string; role: AdminRole; expiresAt: Date }
 
 const SESSION_HOURS = 8;
 const MAX_FAILED_LOGINS = 5;
@@ -77,14 +80,26 @@ export class AdminAuthService implements OnModuleInit {
   }
 
   /** Vérifie la session à chaque requête : une désactivation ou une déconnexion agit immédiatement. */
-  async verify(token: string): Promise<{ adminId: string; sessionId: string }> {
+  async verify(token: string): Promise<AdminIdentity> {
     this.requireKey();
-    const row = await this.db.withAdmin(async (trx) => (await sql<{ adminId: string; sessionId: string }>`
-      select a.id as "adminId", s.id as "sessionId"
+    const row = await this.db.withAdmin(async (trx) => (await sql<AdminIdentity>`
+      select a.id as "adminId", s.id as "sessionId", a.email::text as email, a.role, s.expires_at as "expiresAt"
       from platform.admin_session s join platform.admin_account a on a.id = s.admin_id
       where s.token_hash = ${hashToken(token)} and s.revoked_at is null and s.expires_at > now() and a.status = 'active'`.execute(trx)).rows[0]);
     if (!row) throw apiError.sessionRevoked();
     return row;
+  }
+
+  /** Qui est connecté et ce que son rôle permet : le site masque le reste, l'API le refuse. */
+  me(admin: AdminIdentity) {
+    return { id: admin.adminId, email: admin.email, role: admin.role, rights: rightsOf(admin.role), sessionExpiresAt: admin.expiresAt };
+  }
+
+  /** Action refusée à cause du rôle : gardée dans le journal. */
+  async denied(admin: AdminIdentity, right: AdminRight | 'none'): Promise<void> {
+    await this.db.withAdmin((trx) => sql`
+      insert into audit.audit_log (actor_user_id, action, outcome, resource_type, ip_address, user_agent, details)
+      values (${admin.adminId}, 'admin.access.denied', 'denied', 'admin_account', ${admin.ip ?? null}, ${admin.userAgent?.slice(0, 300) ?? null}, ${JSON.stringify({ right })}::jsonb)`.execute(trx));
   }
 
   async logout(admin: AdminContext): Promise<void> {

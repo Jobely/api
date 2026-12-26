@@ -1,9 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   Allow, ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsISO31661Alpha2, IsOptional, IsString, IsUUID,
   Matches, Max, MaxLength, Min, MinLength, ValidateIf,
 } from 'class-validator';
+import { ADMIN_ROLES, type AdminRole } from '../admin-rights';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 /** Champ absent accepté, mais null refusé. */
@@ -71,4 +72,29 @@ export class UpdateSettingsDto {
   @ApiPropertyOptional() @Provided() @IsInt() @Min(0) @Max(60) graceDays?: number;
   @ApiPropertyOptional({ nullable: true, description: 'null : abonnement indisponible dans les pays non répertoriés.' })
   @IsOptional() @IsUUID() defaultRegionId?: string | null;
+}
+
+/** États de billing.subscription_state, puis « closed » (supprimée) et « deletion » (suppression prévue). */
+export const COMPANY_STATES = ['trialing', 'active', 'grace', 'expired', 'restricted', 'suspended', 'canceled', 'closed', 'deletion'] as const;
+
+export class ListCompaniesDto {
+  @ApiPropertyOptional({ description: 'Partie du nom affiché ou de la raison sociale.' }) @IsOptional() @Transform(trim) @IsString() @MaxLength(100) search?: string;
+  @ApiPropertyOptional({ enum: COMPANY_STATES }) @IsOptional() @IsIn(COMPANY_STATES) state?: (typeof COMPANY_STATES)[number];
+  @ApiPropertyOptional({ description: 'nextCursor de la page précédente.' }) @IsOptional() @IsUUID() cursor?: string;
+  @ApiPropertyOptional({ default: 30, maximum: 100 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit: number = 30;
+}
+
+export class UpdateMemberDto {
+  @ApiPropertyOptional({ enum: ADMIN_ROLES }) @Provided() @IsIn(ADMIN_ROLES) role?: AdminRole;
+  @ApiPropertyOptional({ enum: ['active', 'disabled'] }) @Provided() @IsIn(['active', 'disabled']) status?: 'active' | 'disabled';
+}
+
+export const ADMIN_AUDIT_CATEGORIES = ['access', 'team', 'catalog', 'payments', 'support'] as const;
+export type AdminAuditCategory = (typeof ADMIN_AUDIT_CATEGORIES)[number];
+
+export class ListAdminAuditDto {
+  @ApiPropertyOptional({ enum: ADMIN_AUDIT_CATEGORIES }) @IsOptional() @IsIn(ADMIN_AUDIT_CATEGORIES) category?: AdminAuditCategory;
+  @ApiPropertyOptional({ description: 'Actions d\'une seule personne de l\'équipe.' }) @IsOptional() @IsUUID() adminId?: string;
+  @ApiPropertyOptional({ description: 'nextCursor de la page précédente.' }) @IsOptional() @Matches(/^\d{1,18}$/) cursor?: string;
+  @ApiPropertyOptional({ default: 30, maximum: 100 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit: number = 30;
 }

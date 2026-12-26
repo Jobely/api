@@ -184,7 +184,7 @@ describe('Suppression de compte', () => {
 
     it('rien ne se paie plus ; lui seul annule, et tout reprend', async () => {
       await remove(owner);
-      const [plan] = (await t.get('/subscription/plans', owner)).body.plans;
+      const plan = (await t.get('/subscription/plans', owner)).body.plans.find((p: { code: string }) => p.code === 'starter');
       expect(answer(await t.post('/subscription/change', owner, { planId: plan.id, interval: 'month' }))).toEqual([409, 'company_deletion_planned']);
 
       expect((await t.del('/me/deletion', staff)).status).toBe(204); // sans effet : il n'a rien demandé
