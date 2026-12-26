@@ -262,6 +262,16 @@ Plan validé en 3 lots : 1. déclarer (fait) ; 2. valider et nommer les chefs d'
 - Refus : `leader_without_account`, `group_name_taken`, se nommer chef sans avoir déjà le droit de contrôler. Fermer un groupe arrête aussitôt les droits donnés dessus, sans toucher à ce qui est validé. Archiver une personne la retire de ses groupes et de ses responsabilités ; la réintégrer ne les lui rend pas.
 - La migration 046 a converti chaque responsable direct en groupe « Équipe de Prénom Nom » ; `org.reporting_line` ne garde que l'historique.
 
+### Analyses
+`GET /analytics?from=AAAA-MM&to=AAAA-MM` (12 mois au plus ; `groupId`, `categoryId` facultatifs) additionne heures et absences par mois, personne, groupe, activité, jour de la semaine et type d'absence (`src/analytics`). Pour comparer deux périodes, l'appeler deux fois.
+- **Qui** : `attendance.review` pour les heures, `leave.review` pour les absences, vérifiés **personne par personne** : ce sont des sommes de ce que le lecteur peut déjà ouvrir. Une partie sans droit (ou hors formule) vaut `null`, jamais zéro. Un chef d'équipe n'y trouve que ses groupes (`wholeCompany` faux).
+- **Comptées** : heures validées (confirmées ou clôturées) ; `pendingMinutes` donne celles à confirmer. Les annulées n'apparaissent pas.
+- **Plusieurs activités** : la déclaration compte en entier dans chacune ; leur somme peut donc dépasser le total. L'application ne demande pas la part de chacune, l'API n'en invente pas.
+- **Groupes** : composition **actuelle**, aussi pour les mois passés ; une personne membre de deux groupes compte dans chacun. Un groupe dont un membre est hors de portée n'est pas proposé : son total serait faux.
+- **Absences** : jours accordés, mois par mois, jusqu'au départ, comme à la clôture ; nom d'un type confidentiel masqué sans `leave.adjust_balance`.
+- **Export** (`GET /analytics/export`, CSV, une ligne par personne et par mois) : `reports.export`, donc propriétaire, RH et finance, si la formule inclut `module.reports` (Business et plus). Il ne donne pas le droit de lire : la finance, sans droit sur les heures ni les absences, est refusée. Journalisé (`reports.exported`).
+- Ni note ni classement : personnes et groupes par ordre alphabétique.
+
 ## Congés et absences
 Plan validé en 3 lots : 1. types, jours fériés, soldes (fait) ; 2. demander, déclarer, valider (fait) ; 3. fin d'année, départs, récapitulatif du mois (fait).
 
@@ -512,6 +522,8 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 | GET | `/time-periods/:month` | Mois (`AAAA-MM`) : heures par collaborateur, déclarations à confirmer, historique, `canClose`, `canReopen` ; `attendance.close_period` |
 | POST | `/time-periods/:month/close` | Clôture le mois |
 | POST | `/time-periods/:month/reopen` | Rouvre (`reason`) ; `attendance.reopen_period`, propriétaire seulement |
+| GET | `/analytics` | Heures et absences additionnées (`from`, `to`, `groupId`, `categoryId`) ; `attendance.review` ou `leave.review` |
+| GET | `/analytics/export` | CSV par personne et par mois (`lang`) ; `reports.export` |
 | GET, PUT | `/leave/settings` | Types d'absence et jours décomptés ; modifier les jours décomptés |
 | POST | `/leave/types` | Ajoute un type d'absence |
 | PATCH | `/leave/types/:id` | Règle, désactive ou réactive un type |

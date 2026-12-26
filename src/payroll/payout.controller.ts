@@ -1,12 +1,13 @@
-import { Body, Controller, Get, Header, Headers, HttpCode, Ip, Param, Post, Query, StreamableFile } from '@nestjs/common';
+import { Body, Controller, Get, Header, Headers, HttpCode, Ip, Param, Post, Query } from '@nestjs/common';
 import { ApiProduces, ApiTags } from '@nestjs/swagger';
 import { Auth } from '../auth/jwt-auth.guard';
 import { RequirePermission } from '../auth/permission.guard';
+import { download } from '../common/download';
 import type { RequestContext } from '../database/request-context';
 import { MonthParam } from '../time-periods/dto/time-period.dto';
 import { PaySheetParam } from './dto/pay-month.dto';
 import { AddPayoutsDto, CancelPayoutDto, DocumentQuery, ExportQuery, PayoutParam } from './dto/payout.dto';
-import { PayDocumentService, PayFile } from './pay-document.service';
+import { PayDocumentService } from './pay-document.service';
 import { PayoutService } from './payout.service';
 
 @ApiTags('payroll')
@@ -56,5 +57,3 @@ export class PayoutController {
     return download(await this.documents.export(ctx, month, query, { ip, userAgent }));
   }
 }
-
-const download = ({ name, type, content }: PayFile) => new StreamableFile(content, { type, disposition: `attachment; filename="${name}"`, length: content.length });

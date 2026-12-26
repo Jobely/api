@@ -179,6 +179,10 @@ ne l'active pas ; quota gratuit épuisé = arrêt jusqu'au lendemain, jamais de 
 Ce qui part vers l'IA se décide dans `src/assistant/assistant-facts.ts` **uniquement**, avec les droits vérifiés personne par personne : jamais de salaire, de type ou motif d'absence, ni de commentaire. Tout texte envoyé passe par `NameMask.hide`. Aucun outil n'est donné au modèle.
 Compteurs écrits par `platform.use_assistant` / `settle_assistant` seulement ; aucune transaction ouverte pendant l'appel au fournisseur.
 
+**Analyses** (branche `feature/analyses`, partie de `feature/assistant`, sans migration), faites pour le site web : tout est dans `src/analytics`, règles dans le README. Sommes de ce que le lecteur peut déjà ouvrir, droit vérifié personne par personne ;
+une partie sans droit vaut `null`, jamais zéro. Consulter est ouvert à toutes les formules, exporter suit `module.reports` (Business et plus) : choix fait sans demander, à confirmer.
+CSV : `src/common/csv.ts` ; fichier à télécharger : `src/common/download.ts`.
+
 ## À faire ensuite (ordre convenu)
 1. ~~Valider le déploiement Railway et relier `Jobely/api`~~ : fait.
 2. ~~Module **employés**~~ : fait, à fusionner avec les abonnements (sinon une entreprise bloquée ne peut pas s'abonner).

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AdminModule } from './admin/admin.module';
+import { AnalyticsModule } from './analytics/analytics.module';
 import { AssistantModule } from './assistant/assistant.module';
 import { AuditModule } from './audit/audit.module';
 import { BackupsModule } from './backups/backups.module';
@@ -49,6 +50,7 @@ import { TimePeriodsModule } from './time-periods/time-periods.module';
     TimeEntriesModule,
     TimePeriodsModule,
     LeaveModule,
+    AnalyticsModule,
     GroupsModule,
     RolesModule,
     PayrollModule,

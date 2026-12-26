@@ -31,6 +31,7 @@ export type PermissionCode =
   | 'company.settings.manage'
   | 'roles.assign'
   | 'roles.manage'
+  | 'reports.export'
   | 'audit.view'
   | 'data_requests.manage'
   | 'ai.use'
