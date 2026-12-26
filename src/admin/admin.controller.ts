@@ -3,6 +3,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { UuidPipe } from '../common/uuid.pipe';
 import { AdminAccountsService } from './admin-accounts.service';
+import { AdminAssistantService } from './admin-assistant.service';
 import { AdminAuthService, AdminContext } from './admin-auth.service';
 import { AdminCatalogService } from './admin-catalog.service';
 import { Admin, RequireAdmin } from './admin.guard';
@@ -41,6 +42,15 @@ export class AdminAccountsController {
   async resetMfa(@Admin() admin: AdminContext, @Body() dto: ResetMfaDto): Promise<void> {
     await this.accounts.resetMfa(admin, dto);
   }
+}
+
+@ApiTags('admin')
+@RequireAdmin()
+@Controller('admin/assistant')
+export class AdminAssistantController {
+  constructor(private readonly assistant: AdminAssistantService) {}
+
+  @Get('usage') usage() { return this.assistant.usage(); }
 }
 
 @ApiTags('admin')

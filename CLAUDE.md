@@ -172,7 +172,8 @@ Choix faits sans demander, à confirmer : `data_requests.manage` reste au propri
 Tout est dans `src/personal-data`. Nouvelle donnée personnelle enregistrée quelque part : l'ajouter à `data-export.service.ts` (et à la politique de confidentialité). Codes SQL : JB070, JB071.
 
 **Jobe, l'assistant** (branche `feature/assistant`, partie de `feature/mes-donnees`, migration 048), plan validé en 3 lots : 1. API (fait, testé avec un faux fournisseur) ; 2. application : bouton flottant sur l'accueil, page « Jobe »,
-activation par le propriétaire, rappel de ne pas écrire de détail privé (fait, relié) ; 3. essais réels fr/en, choix du modèle, suivi de la consommation (à faire, exige le compte Cloudflare).
+activation par le propriétaire, rappel de ne pas écrire de détail privé (fait, relié) ; 3. essais réels fr/en, choix du modèle, suivi de la consommation (fait :
+Gemma 4 26B ; `scripts/try-assistant.mts` à relancer et relire avant de changer de modèle ou de consignes ; `GET /admin/assistant/usage`).
 Décisions : fournisseur gratuit **Cloudflare Workers AI**, remplaçable (`AssistantModel`) ; propriétaire, administrateur, RH et chefs d'équipe ; 10 messages par personne et par jour, réglables par formule ; toutes les formules ; désactivé tant que le propriétaire
 ne l'active pas ; quota gratuit épuisé = arrêt jusqu'au lendemain, jamais de frais ; conversation visible de son auteur seul, effacée après 30 jours ; ni note ni classement des personnes ; l'attribution de tâches serait un module séparé.
 Ce qui part vers l'IA se décide dans `src/assistant/assistant-facts.ts` **uniquement**, avec les droits vérifiés personne par personne : jamais de salaire, de type ou motif d'absence, ni de commentaire. Tout texte envoyé passe par `NameMask.hide`. Aucun outil n'est donné au modèle.
@@ -181,7 +182,7 @@ Compteurs écrits par `platform.use_assistant` / `settle_assistant` seulement ; 
 ## À faire ensuite (ordre convenu)
 1. ~~Valider le déploiement Railway et relier `Jobely/api`~~ : fait.
 2. ~~Module **employés**~~ : fait, à fusionner avec les abonnements (sinon une entreprise bloquée ne peut pas s'abonner).
-3. **Abonnements/paiements** (4 lots faits ; prestataire définitif à choisir), puis heures (3 lots faits), puis congés (3 lots faits), puis paie (4 lots faits), puis notifications (3 lots faits), puis compte (3 lots faits), puis sécurité (3 lots faits), puis « Mes données » (fait), puis Jobe (lots 1 et 2 sur 3 faits).
+3. **Abonnements/paiements** (4 lots faits ; prestataire définitif à choisir), puis heures (3 lots faits), puis congés (3 lots faits), puis paie (4 lots faits), puis notifications (3 lots faits), puis compte (3 lots faits), puis sécurité (3 lots faits), puis « Mes données » (fait), puis Jobe (3 lots faits).
 4. App Flutter (branche `feature/api` de `Jobely/mobile`) : inscription, connexion, abonnement, paiement, invitations, heures (déclaration, contrôle, clôture), groupes et chefs d'équipe, congés, responsabilités, rémunérations, paie du mois, cotisations, versements et documents, notifications, préférences et rappels, mot de passe oublié, vérification et changement de l'e-mail, double authentification, appareils, journal d'audit, export et rectification de ses données, Jobe reliés ;
    chaque nouveau module d'API est à y relier (codes d'erreur stables : `invalid_credentials`,
    `rate_limited`, `email_unavailable`, `session_revoked`, `validation_error`… à mapper sur `AppFailureType`).

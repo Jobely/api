@@ -137,6 +137,7 @@ describe('Jobe, l\'assistant des responsables', () => {
       expect(facts()).toMatch(/- \[P\d\] : 4 h 30 \| 0 h 00 \| 1 \|/);
       expect(facts()).toMatch(new RegExp(`\\[P\\d\\] du ${day(3)} au ${day(10)}`));
       expect(facts()).toContain('1 déclaration(s) d\'heures à contrôler');
+      expect(facts()).toContain(`- ${day(-1).slice(0, 7)} : 4 h 30, 1 déclaration(s) pas encore confirmée(s)`);
       expect(ai.sent[0]).toMatchObject({ model: '@cf/google/gemma-4-26b-a4b-it', max_completion_tokens: 700 });
     });
 

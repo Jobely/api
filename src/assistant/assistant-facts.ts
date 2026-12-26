@@ -54,8 +54,11 @@ export async function loadFacts(trx: Trx, ctx: RequestContext, todo: Todo): Prom
   const entries = sql`worktime.time_entry e where e.employee_id = any(${ids}) and not e.is_cancelled and e.work_date >= ${d.first}::date`;
   const month = sql`to_char(e.work_date, 'YYYY-MM')`;
 
-  const { rows: totals } = await sql<{ month: string; minutes: number }>`
-    select ${month} as month, sum(e.declared_minutes)::integer as minutes from ${entries} group by 1 order by 1`.execute(trx);
+  // Une annulation compte 0 h, mais empêche aussi la clôture tant qu'elle n'est pas confirmée.
+  const { rows: totals } = await sql<{ month: string; minutes: number; pending: number }>`
+    select ${month} as month, coalesce(sum(e.declared_minutes) filter (where not e.is_cancelled), 0)::integer as minutes,
+           (count(*) filter (where e.status not in ('confirmed','closed')))::integer as pending
+    from worktime.time_entry e where e.employee_id = any(${ids}) and e.work_date >= ${d.first}::date group by 1 order by 1`.execute(trx);
   const { rows: activities } = await sql<{ month: string; name: string; minutes: number }>`
     select ${month} as month, app.shown_text('work.' || w.code, w.name) as name, sum(e.declared_minutes)::integer as minutes
     from worktime.time_entry e
@@ -89,7 +92,7 @@ export async function loadFacts(trx: Trx, ctx: RequestContext, todo: Todo): Prom
     `À faire par l'utilisateur : ${todo.hoursToReview} déclaration(s) d'heures à contrôler ; ${todo.leaveToReview} demande(s) d'absence à décider ; `
       + `${todo.hoursToAnswer} de ses propres déclarations à revoir ; ${todo.monthToClose ? `mois ${todo.monthToClose} à clôturer` : 'aucun mois à clôturer'}.`,
     `Collaborateurs dont l'utilisateur voit les heures : ${seen.length}.`,
-    '', 'Heures déclarées par mois, au total :', ...(totals.length ? totals.map((t) => `- ${t.month} : ${hours(t.minutes)}`) : ['- aucune']),
+    '', 'Heures déclarées par mois, au total :', ...(totals.length ? totals.map((t) => `- ${t.month} : ${hours(t.minutes)}, ${t.pending} déclaration(s) pas encore confirmée(s)`) : ['- aucune']),
     '', 'Heures par activité (une déclaration peut compter dans plusieurs activités) :', ...activityLines.filter((l): l is string => l !== null),
     '', 'Par personne : heures du mois en cours | heures du mois précédent | déclarations pas encore confirmées sur 3 mois | jours ouvrés sans déclaration ce mois-ci',
     ...seen.slice(0, MAX_PEOPLE).map((p) => {

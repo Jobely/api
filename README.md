@@ -394,7 +394,7 @@ Désactivés au départ, réglés par le propriétaire ou les RH. Un rappel ne b
 - **Routes** (`company.settings.manage` ou `attendance.close_period`, pour toute l'entreprise) : `GET` et `PUT /notifications/reminders`. Changement tracé dans l'audit (`reminders.update`).
 
 ## Jobe, l'assistant
-Assistant des responsables (`src/assistant`, migration 048). Plan validé en 3 lots : 1. API (fait) ; 2. application (à faire) ; 3. essais réels en français et en anglais, choix du modèle, suivi de la consommation (à faire).
+Assistant des responsables (`src/assistant`, migration 048). Plan validé en 3 lots : 1. API (fait) ; 2. application (fait) ; 3. essais réels en français et en anglais, choix du modèle, suivi de la consommation (fait).
 - **Rôle** : lit et conseille. Il ne valide, ne modifie et n'envoie rien : le modèle ne reçoit aucun outil. Il a pour consigne de ne noter ni classer personne, et de ne pas aider à décider d'une sanction, d'une embauche ou d'une rémunération. Une consigne n'est pas une garantie : ses réponses sont des suggestions à vérifier.
 - **Qui** : droit `ai.use` (propriétaire, administrateur, RH, chefs d'équipe pour leurs groupes), dans toutes les formules (`module.ai`). **Désactivé au départ** : seul le propriétaire l'active (`PUT /assistant/settings`), le journal le garde.
 - **Ce qui est envoyé** (`assistant-facts.ts`) : nombre d'éléments à traiter, heures par mois, par activité et par personne, jours sans déclaration, dates des absences accordées. Seulement ce que la personne voit déjà dans l'application, vérifié pour chaque collaborateur.
@@ -403,6 +403,8 @@ Assistant des responsables (`src/assistant`, migration 048). Plan validé en 3 l
 - **Limites** : 10 messages par personne et par jour (`ai.daily_messages`, réglable par formule dans l'espace admin ; 429 `assistant_limit_reached`), et 200 par jour pour toutes les entreprises (`ASSISTANT_DAILY_TOTAL` ; 503 `assistant_exhausted`), afin de ne rien payer. Un message est réservé avant l'appel et rendu si le fournisseur ne répond pas (502 `assistant_unavailable`). Le total est commun : une entreprise très active peut l'épuiser pour les autres ; à revoir avec les premiers clients.
 - **Conversation** : visible de son auteur seulement (RLS), effaçable, supprimée après 30 jours. Effacer ne rend pas de messages. Elle figure dans l'export de ses données, jamais dans l'audit ni dans les journaux du serveur.
 - **Fournisseur** : Cloudflare Workers AI (`cloudflare-model.ts`), 10 000 neurones gratuits par jour, renouvelés à minuit UTC ; selon ses conditions, contenu ni conservé ni utilisé pour l'entraînement. Rester sur l'offre *Workers Free* : le dépassement y est refusé, pas facturé. Lieu de traitement non garanti en Europe. **En changer** : écrire une classe `AssistantModel` et la déclarer dans `assistant.module.ts`.
+- **Modèle** : `@cf/google/gemma-4-26b-a4b-it`, comparé le 26/12/2026 à Mistral Small 3.1 (une personne oubliée) et GPT-OSS 120B (baisse de productivité affirmée à tort) : le plus juste, et trois fois moins coûteux. DeepSeek 4.1 Flash est refusé par l'offre gratuite. Relancer `scripts/try-assistant.mts` (équipe inventée, réponses à relire) avant de changer de modèle ou de consignes.
+- **Consommation** mesurée : environ 14 neurones par message pour une petite équipe, 41 pour 120 personnes, soit 240 à 700 messages gratuits par jour. `GET /admin/assistant/usage` donne les messages et les jetons des 30 derniers jours d'utilisation (sans personne ni conversation) ; avec ce modèle, 1 000 jetons lus valent 9,1 neurones, 1 000 jetons écrits 27,3.
 - La liste « à faire » de `GET /assistant` est calculée sans IA et ne consomme aucun message.
 
 ## Paiement
@@ -574,6 +576,7 @@ Prix mensuels en F CFA : parité fixe (1 € = 655,957 F), arrondie à la dizain
 | POST, PATCH | `/admin/regions`, `/admin/regions/:id` | Crée ou modifie une région |
 | PATCH | `/admin/settings` | Formule et durée d'essai, délai de grâce, région par défaut |
 | POST | `/admin/accounts/mfa-reset` | Réinitialise la double authentification d'un compte (`email`, `reason`), identité vérifiée |
+| GET | `/admin/assistant/usage` | Consommation de Jobe par jour, toutes entreprises confondues |
 | GET | `/admin/payments/review` | Paiements reçus à traiter à la main |
 | POST | `/admin/payments/review/:id/close` | Marque un paiement comme traité |
 | GET | `/health` | Santé + base |

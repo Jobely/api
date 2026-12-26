@@ -100,6 +100,18 @@ describe('Espace admin', () => {
     });
   });
 
+  it('consommation de Jobe : des totaux par jour, sans conversation ni personne', async () => {
+    const used = '2020-01-02';
+    await owner.query('insert into platform.ai_daily_total (used_on, messages, input_tokens, output_tokens) values ($1, 3, 4200, 250) on conflict do nothing', [used]);
+    const { rows } = await owner.query('select count(*)::integer as n from platform.ai_daily_total');
+    const r = await call('get', '/assistant/usage');
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ dailyLimit: expect.any(Number) });
+    if (rows[0].n <= 30) expect(r.body.days).toContainEqual({ day: used, messages: 3, inputTokens: 4200, outputTokens: 250 });
+    expect((await t.http.get('/admin/assistant/usage')).status).toBe(401);
+    await owner.query('delete from platform.ai_daily_total where used_on = $1', [used]);
+  });
+
   describe('création par commande', () => {
     it('n\'enregistre rien si le code, la confirmation ou la longueur est incorrecte ; ne montre jamais le mot de passe', async () => {
       const e = `x${uniq()}@demo.test`;
