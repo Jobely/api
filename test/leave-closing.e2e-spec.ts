@@ -149,6 +149,20 @@ describe('Congés : fin d\'année, départ, récapitulatif du mois', () => {
       if (expected > 10) expect((await account()).movements[0]).toMatchObject({ type: 'departure', days: expected - 10, date: iso(today), reason: null });
     });
 
+    it('sans date : aujourd\'hui si la personne a commencé, la veille de son arrivée sinon', async () => {
+      await setPaid({ daysPerMonth: 2.5 });
+      for (const [hiredOn, leftOn] of [[`${lastMonth}-01`, iso(today)], [iso(today), iso(today)], [iso(today + 40 * DAY), null]] as const) {
+        const id = await t.addEmployee(owner, { hiredOn });
+        await adjust(10, id);
+        const p = (await preview('', id)).body;
+        expect([hiredOn, p.leftOn]).toEqual([hiredOn, leftOn]);
+        if (leftOn) expect(p).toEqual((await preview(`?leftOn=${leftOn}`, id)).body);
+        expect((await leave({}, id)).status).toBe(200);
+        expect((await t.get(`/employees/${id}`, hr)).body.leftOn).toBe(leftOn);
+        expect(p.balances[0].days).toBe(await paid(id)); // l'aperçu annonce le solde réellement écrit
+      }
+    });
+
     it('départ daté du mois précédent : le crédit reçu en trop est retiré', async () => {
       await setPaid({ daysPerMonth: 2.5 });
       await past(kossi.employeeId, 2.5, iso(lastMonthEnd), 'accrual');

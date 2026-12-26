@@ -144,14 +144,17 @@ export class EmployeesService {
     if (!await this.write(trx, ctx, id, dto, meta)) throw apiError.permissionDenied();
   }
 
-  /** Mêmes calculs que l'archivage (absence.settle_departure), sans rien écrire. */
+  /**
+   * Mêmes calculs que l'archivage (absence.settle_departure), sans rien écrire. Sans date : aujourd'hui, ou la veille de
+   * l'arrivée si la personne n'a pas encore commencé.
+   */
   async departure(ctx: RequestContext, id: string, leftOn: string | undefined, meta: Meta): Promise<DeparturePreview> {
     const preview = await this.db.withContext(ctx, async (trx) => {
       const employee = await lockEmployeeInScope(trx, ctx, id, 'employees.archive', meta);
       if (!employee) return null;
       if (employee.status === 'archived') throw apiError.employeeArchived();
       const { rows: [d] } = await sql<{ left: string; started: boolean; future: boolean; early: boolean; seesBalances: boolean }>`
-        select coalesce(${leftOn ?? null}::date, least(c.today, e.hired_on - 1), c.today)::text as left, e.hired_on is null or e.hired_on <= c.today as started,
+        select coalesce(${leftOn ?? null}::date, greatest(c.today, e.hired_on - 1))::text as left, e.hired_on is null or e.hired_on <= c.today as started,
                coalesce(${leftOn ?? null}::date > c.today, false) as future, coalesce(${leftOn ?? null}::date < e.hired_on, false) as early,
                iam.can(${ctx.membershipId}, 'leave.adjust_balance', e.id) as "seesBalances"
         from hr.employee e cross join lateral (
